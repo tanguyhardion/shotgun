@@ -121,6 +121,26 @@ def _parse_edit_body(body: list[str], line: int) -> list:
     return pairs
 
 
+def looks_like_block(text: str) -> bool:
+    """True when the text holds what is meant as an action block: a line that is exactly @@ACTIONS whose
+    next meaningful line is an @@ line (an action, or @@DONE). The clipboard watcher only reacts to that,
+    so copying ordinary text, Sidecar's own output, or prose that mentions @@ACTIONS does nothing."""
+    if not text or text.lstrip().startswith(MARKER):
+        return False
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    for i, l in enumerate(lines):
+        if l.strip().upper() != "@@ACTIONS":
+            continue
+        for nxt in lines[i + 1:]:
+            s = nxt.strip()
+            if not s or s.startswith(("#", "```", "~~~")):
+                continue
+            if re.match(r"@@[A-Za-z]+\b", s):
+                return True
+            break
+    return False
+
+
 def parse(text: str):
     """Return a list of Actions, or None when the text holds no action block.
     Raises ParseError for a malformed block."""

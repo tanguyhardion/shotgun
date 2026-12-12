@@ -311,7 +311,7 @@ class Api:
         if h == self._last_clip and not force:
             return
         self._last_clip = h
-        if text.lstrip().startswith(core.MARKER) or "@@ACTIONS" not in text.upper():
+        if not core.looks_like_block(text):     # ordinary text: leave it alone, never touch the clipboard
             if force:
                 self._status("No @@ACTIONS block on the clipboard.", "idle")
             return

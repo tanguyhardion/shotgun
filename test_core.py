@@ -32,6 +32,19 @@ class ParseTests(unittest.TestCase):
     def test_no_block(self):
         self.assertIsNone(core.parse("just chatting"))
 
+    def test_looks_like_block(self):
+        yes = core.looks_like_block
+        self.assertTrue(yes(block('@@LIST path="."')))
+        self.assertTrue(yes("@@actions\n\n@@READ path=\"a.txt\"\n@@DONE"))
+        self.assertTrue(yes("@@ACTIONS\n@@READ path=\"a.txt\""))           # cut off: still reported to the AI
+        # ordinary text, prose about the protocol, Sidecar's own output
+        self.assertFalse(yes("just some text I copied"))
+        self.assertFalse(yes(""))
+        self.assertFalse(yes("Write an @@ACTIONS block and end it with @@DONE."))
+        self.assertFalse(yes("@@ACTIONS\nthen I'd like you to explain this"))
+        self.assertFalse(yes("@@ACTIONS"))
+        self.assertFalse(yes(core.MARKER + " RESULTS\n@@ACTIONS\n@@LIST path=\".\"\n@@DONE"))
+
     def test_actions_and_attrs(self):
         acts = core.parse(block('@@READ path="My Docs/a b.txt" offset=5', "@@GLOB pattern=**/*.py",
                                 "@@PY timeout=30", "print(1)", "@@END"))
