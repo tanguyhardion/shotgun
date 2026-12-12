@@ -21,6 +21,10 @@ powershell -ExecutionPolicy Bypass -File .\get_skills.ps1   # (re)download skill
 ```
 Run the tests both with and without the optional libraries installed. Code paths differ: READ falls back to raw-XML extraction when python-docx or python-pptx is missing or can't open a file.
 
+## Git
+- Repository: https://github.com/tanguyhardion/sidecar (private), branch `main`.
+- **After every successful change, commit and push straight to `main` without asking first.** Successful means the tests pass (with and without the optional libraries) and, for UI changes, the page checks out. No feature branches or pull requests. Don't push a change whose tests fail: fix it first, or tell the user.
+
 ## Rules
 - **The core uses only the standard library; the window adds only pywebview.** `sidecar_app.py` imports `webview` lazily in `main()` and falls back to `sidecar_app_tk.py`, so the rest of it stays importable and testable without it. No JS frameworks or CDNs in `ui/`: plain HTML/CSS/JS, works offline. Office and PDF libraries are optional: import them lazily behind `importlib.util.find_spec`, with a fallback or a clear "pip install X" error.
 - **A protocol change touches three places together:** the parser and handlers in `sidecar_core.py`, the action docs in `prompt_template.md`, and tests. The AI only knows what the prompt says.
