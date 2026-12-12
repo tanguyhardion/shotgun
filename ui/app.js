@@ -41,7 +41,6 @@ const S = {
   history: [],       // outputs, newest first
   shown: null,       // output on screen
   watch: true,
-  agent: false,      // chats use a saved agent that holds the instructions
   mode: 0,
   theme: "dark",
 };
@@ -81,15 +80,6 @@ function renderWs() {
   $("#wsPath").textContent = S.ws ? S.ws.path : "";
   chip.title = S.ws ? `Workspace: ${S.ws.path}\nThe AI can only touch files inside it.` : "Choose the folder the AI works in";
   for (const id of ["#promptBtn", "#shareBtn", "#mapBtn", "#undoBtn"]) $(id).disabled = !S.ws;
-}
-function renderAgent() {
-  $$("#chatSeg button").forEach(b => b.setAttribute("aria-checked", String(+b.dataset.agent === +S.agent)));
-  $("#promptLabel").textContent = S.agent ? "Copy session" : "Copy session prompt";
-  $("#promptHint").textContent = S.agent
-    ? "Paste it into a new chat with your agent, then add your task. Save the agent instructions in the agent once."
-    : "Paste it into a new chat, then give the AI your task.";
-  $("#instrBtn").hidden = !S.agent;
-  $("#flowStart").textContent = S.agent ? "Copy the session" : "Copy the session prompt";
 }
 function renderMode() {
   $$("#modeSeg button").forEach(b => b.setAttribute("aria-checked", String(+b.dataset.mode === S.mode)));
@@ -246,7 +236,8 @@ const KIND_META = {
   turn:    { eyebrow: "Results", icon: "check" },
   reject:  { eyebrow: "Rejected", icon: "x" },
   undo:    { eyebrow: "Undo", icon: "undo" },
-  prompt:  { eyebrow: "Prompt", icon: "copy" },
+  prompt:  { eyebrow: "Session", icon: "copy" },
+  instructions: { eyebrow: "Agent instructions", icon: "copy" },
   context: { eyebrow: "Context", icon: "files" },
   error:   { eyebrow: "Malformed block", icon: "alert" },
   note:    { eyebrow: "Note", icon: "copy" },
@@ -306,7 +297,8 @@ function renderOutput(o) {
     callout.className = "callout" + (o.kind === "error" ? " bad" : " neutral");
     $("#calloutTitle").textContent = "On your clipboard.";
     $("#calloutText").textContent = {
-      prompt: "Paste it into a new AI chat, then add your task.",
+      prompt: "Paste it into a new chat with your agent, then add your task.",
+      instructions: "Paste them into your AI agent's instructions and save the agent.",
       reject: "Paste it so the AI can change its plan.",
       undo: "Paste it so the AI knows the files changed back.",
       error: "Paste it: it tells the AI what to fix.",
@@ -395,7 +387,7 @@ const cmd = {
     const ws = await S.api.choose_workspace();
     if (ws) { S.ws = ws; renderWs(); home(); }
   },
-  async prompt() { await (S.agent ? S.api.copy_session() : S.api.copy_prompt()); },
+  async prompt() { await S.api.copy_session(); },
   async instructions() { await S.api.copy_instructions(); },
   async map() { await S.api.copy_map(); },
   async undo() {
@@ -495,11 +487,6 @@ function wire() {
     if (!b) return;
     S.mode = +b.dataset.mode; renderMode(); S.api.set_mode(S.mode);
   };
-  $("#chatSeg").onclick = e => {
-    const b = e.target.closest("button");
-    if (!b) return;
-    S.agent = b.dataset.agent === "1"; renderAgent(); S.api.set_agent(S.agent);
-  };
   $("#instrBtn").onclick = cmd.instructions;
   $("#watchBtn").onclick = () => { S.watch = !S.watch; renderWatch(); S.api.set_watch(S.watch); };
   $("#themeBtn").onclick = async () => applyTheme(await S.api.set_theme(S.theme === "dark" ? "light" : "dark"));
@@ -530,11 +517,11 @@ function wire() {
 async function boot(api) {
   S.api = api;
   const st = await api.init();
-  S.ws = st.workspace; S.mode = st.mode; S.watch = st.watch; S.agent = !!st.agent;
+  S.ws = st.workspace; S.mode = st.mode; S.watch = st.watch;
   applyTheme(st.theme);
-  renderWs(); renderAgent(); renderMode(); renderWatch(); renderHistory();
+  renderWs(); renderMode(); renderWatch(); renderHistory();
   home();
-  status(S.ws ? `Ready. Copy the session${S.agent ? "" : " prompt"} to start a chat, or copy an @@ACTIONS block.`
+  status(S.ws ? "Ready. Copy the session to start a chat, or copy an @@ACTIONS block."
               : "Choose a workspace folder to start.",
          "ready");
   requestAnimationFrame(() => document.body.classList.remove("booting"));

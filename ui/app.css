@@ -170,9 +170,6 @@ code { font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--
 .seg button:hover { color: var(--ink); }
 .seg button[aria-checked="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); font-weight: 600; }
 .seg button.risky[aria-checked="true"] { color: var(--bad); }
-.seg-block { margin-bottom: 10px; }
-.seg-block button { flex: 1; }
-
 .watch {
   display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px;
   border: 1px solid transparent; border-radius: var(--r-md); background: none; cursor: pointer;

@@ -80,16 +80,12 @@
   <aside class="sidebar">
     <section class="side-section">
       <div class="eyebrow">Session</div>
-      <div class="seg seg-block" id="chatSeg" role="radiogroup" aria-label="How chats get Sidecar's instructions">
-        <button role="radio" data-agent="0" title="Paste the whole prompt at the start of every chat">Plain chat</button>
-        <button role="radio" data-agent="1" title="Your AI's agent or project holds the instructions; each chat only needs the session details">Saved agent</button>
-      </div>
       <button class="btn btn-primary btn-block" id="promptBtn">
-        <svg class="ico"><use href="#i-copy"/></svg><span id="promptLabel">Copy session prompt</span>
+        <svg class="ico"><use href="#i-copy"/></svg>Copy session
       </button>
-      <p class="side-hint" id="promptHint">Paste it into a new chat, then give the AI your task.</p>
+      <p class="side-hint">Paste it into a new chat with your agent, then add your task.</p>
       <nav class="side-nav">
-        <button id="instrBtn" hidden><svg class="ico"><use href="#i-copy"/></svg>Copy agent instructions</button>
+        <button id="instrBtn" title="Paste them into your AI agent's instructions once, and again when Sidecar says they're out of date"><svg class="ico"><use href="#i-copy"/></svg>Copy agent instructions</button>
         <button id="shareBtn"><svg class="ico"><use href="#i-files"/></svg>Share files…</button>
         <button id="mapBtn"><svg class="ico"><use href="#i-map"/></svg>Copy workspace map</button>
         <button id="undoBtn"><svg class="ico"><use href="#i-undo"/></svg>Undo last turn</button>
@@ -123,7 +119,7 @@
         <h1 id="idleTitle">Waiting for an action block</h1>
         <p id="idleSub">Copy an <code>@@ACTIONS</code> block in your AI chat. Sidecar picks it up and shows it here for review.</p>
         <ol class="flow">
-          <li><span class="flow-n">1</span><div><b id="flowStart">Copy the session prompt</b><span>Paste it into a new chat with your task.</span></div></li>
+          <li><span class="flow-n">1</span><div><b>Copy the session</b><span>Paste it into a new chat with your agent, plus your task.</span></div></li>
           <li><span class="flow-n">2</span><div><b>Copy the AI's block</b><span>Use the code block's copy button.</span></div></li>
           <li><span class="flow-n">3</span><div><b>Review and run</b><span>Results land on your clipboard. Paste them back.</span></div></li>
         </ol>

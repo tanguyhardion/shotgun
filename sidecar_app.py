@@ -1,6 +1,7 @@
 """Sidecar: run a web AI's action blocks on your local files, Claude Code style.
 
-Flow: copy the session prompt into the AI chat -> copy the AI's @@ACTIONS block ->
+Flow: save Sidecar's instructions in a web AI agent once; per chat, copy the session
+message into a new chat with the agent -> copy the AI's @@ACTIONS block ->
 Sidecar shows it, you approve, it runs -> results land on your clipboard -> paste
 them back into the chat. Run with:  python sidecar_app.py
 
@@ -254,8 +255,7 @@ class Api:
         self._ready.set()
         mode = self._cfg.get("mode", MODES[0])
         return {"workspace": self._ws_info(), "mode": MODES.index(mode) if mode in MODES else 0,
-                "watch": self._cfg.get("watch", True), "agent": self._cfg.get("agent", False),
-                "theme": self._theme(),
+                "watch": self._cfg.get("watch", True), "theme": self._theme(),
                 "themePref": self._cfg.get("theme", "system")}
 
     # ---- settings
@@ -288,8 +288,7 @@ class Api:
             self._status(f"Can't use that folder: {e}", "error")
             return None
         self._save_cfg()
-        nxt = "copy the session" if self._cfg.get("agent") else "copy the session prompt"
-        self._status(f"Workspace set. Next: {nxt} and paste it into a new AI chat.", "ready")
+        self._status("Workspace set. Next: copy the session and paste it into a new chat with your agent.", "ready")
         return self._ws_info()
 
     def open_workspace(self):
@@ -415,20 +414,12 @@ class Api:
         return True
 
     # ---- context helpers
-    def copy_prompt(self):
-        """Instructions + session header in one message, for a plain chat."""
-        if not self._need_ws():
-            return
-        self._status("Building the session prompt…", "busy")
-        self._copy(core.build_session_prompt(self._ws, TEMPLATE, self._settings), "Session prompt", "prompt")
-        self._status("Session prompt copied. Paste it into a new AI chat, then add your task.", "ok")
-
     def copy_instructions(self):
         """The fixed part, to save once as the web AI's agent/project instructions."""
         text, version = core.build_instructions(TEMPLATE)
         self._cfg["agent_version"] = version
         self._save_cfg()
-        self._copy(text, f"Agent instructions {version}", "prompt")
+        self._copy(text, f"Agent instructions {version}", "instructions")
         self._status("Agent instructions copied. Paste them into your AI agent's instructions and save it.", "ok")
         return version
 
@@ -445,10 +436,6 @@ class Api:
         else:
             self._status("Session copied. Start a new chat with your agent, paste it, then add your task.", "ok")
         return version
-
-    def set_agent(self, on: bool):
-        self._cfg["agent"] = bool(on)
-        self._save_cfg()
 
     def copy_map(self):
         if self._need_ws():
