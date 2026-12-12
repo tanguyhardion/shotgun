@@ -516,8 +516,6 @@ code { font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--
 .hero > :nth-child(3) { animation-delay: .1s; }
 .hero > :nth-child(4) { animation-delay: .15s; }
 .hero > :nth-child(5) { animation-delay: .2s; }
-.flow li { transition: transform .2s var(--ease), box-shadow .2s var(--ease); }
-.flow li:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
 .flow-n { transition: background .2s, color .2s, border-color .2s; }
 .flow li:hover .flow-n { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
 
