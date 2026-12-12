@@ -26,6 +26,13 @@ const icon = (name, cls = "ico") => {
   return s;
 };
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+function replay(el, cls) {     // restart a CSS animation on an element that stays in the page
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
+const stagger = i => `--i:${Math.min(i, 12)}`;
 
 const KIND_ICON = { READ: "eye", LIST: "map", GLOB: "search", GREP: "search", SKILL: "book", WRITE: "plus",
                     EDIT: "edit", ATTACH: "pin", DELETE: "trash", PS: "term", PY: "term" };
@@ -59,7 +66,8 @@ function home() {
 
 /* ------------------------------------------------------------------ status, toast */
 function status(msg, kind = "idle") {
-  $("#statusMsg").textContent = msg;
+  const text = $("#statusMsg");
+  if (text.textContent !== msg) { text.textContent = msg; replay(text, "swap"); }
   $("#statusDot").className = "status-dot " + kind;
   $("#statusProgress").hidden = kind !== "busy";
 }
@@ -67,9 +75,13 @@ let toastTimer;
 function toast(msg) {
   const t = $("#toast");
   t.replaceChildren(icon("check"), msg);
+  t.classList.remove("out");
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), 2200);
+  toastTimer = setTimeout(() => {
+    t.classList.add("out");
+    toastTimer = setTimeout(() => (t.hidden = true), 200);
+  }, 2200);
 }
 
 /* ------------------------------------------------------------------ top bar */
@@ -83,6 +95,11 @@ function renderWs() {
 }
 function renderMode() {
   $$("#modeSeg button").forEach(b => b.setAttribute("aria-checked", String(+b.dataset.mode === S.mode)));
+  const on = $('#modeSeg [aria-checked="true"]');
+  if (on) {                   // slide the highlight under the chosen mode
+    $("#modeSeg").style.setProperty("--x", on.offsetLeft + "px");
+    $("#modeSeg").style.setProperty("--w", on.offsetWidth + "px");
+  }
 }
 function renderWatch() {
   const b = $("#watchBtn");
@@ -98,6 +115,19 @@ function applyTheme(t) {
   S.theme = t;
   document.documentElement.dataset.theme = t;
   $("#themeBtn use").setAttribute("href", t === "dark" ? "#i-sun" : "#i-moon");
+}
+function switchTheme(t) {     // the new theme spreads out from the button
+  if (!document.startViewTransition || reducedMotion.matches) return applyTheme(t);
+  const r = $("#themeBtn").getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  document.body.classList.add("booting");     // no per-element transitions underneath
+  const vt = document.startViewTransition(() => applyTheme(t));
+  vt.ready.then(() => document.documentElement.animate(
+    { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+    { duration: 450, easing: "cubic-bezier(.4, 0, .2, 1)", pseudoElement: "::view-transition-new(root)" }
+  )).catch(() => {});
+  vt.finished.finally(() => document.body.classList.remove("booting"));
 }
 
 /* ------------------------------------------------------------------ review */
@@ -116,7 +146,7 @@ function statsNode(stats) {
   return span;
 }
 
-function renderPending() {
+function renderPending(enter = false) {
   const { actions, turn } = S.pending;
   const c = counts(actions);
   $("#reviewEyebrow").textContent = (turn ? `Turn ${turn} · ` : "") + (S.running ? "Running" : "Review");
@@ -131,7 +161,8 @@ function renderPending() {
 
   const list = $("#actionList");
   list.replaceChildren(...actions.map((a, i) => h("li", {
-      class: "act" + (i === S.sel ? " sel" : ""), "data-i": i, onclick: () => select(i) },
+      class: "act" + (i === S.sel ? " sel" : "") + (enter ? " enter" : ""), style: stagger(i),
+      "data-i": i, onclick: () => select(i) },
     h("span", { class: "act-n", text: i + 1 }),
     h("span", { class: "state" }),
     h("div", { class: "act-top" },
@@ -224,9 +255,10 @@ function diffNode(text) {
 
 function setRunState(i) {      // i = index now running; everything before is done
   $$("#actionList .act").forEach((el, j) => {
-    el.dataset.state = j < i ? "ok" : j === i ? "running" : "queued";
-    const st = $(".state", el);
-    st.replaceChildren(j < i ? icon("check") : "");
+    const state = j < i ? "ok" : j === i ? "running" : "queued";
+    if (el.dataset.state === state) return;    // don't replay the check of finished rows
+    el.dataset.state = state;
+    $(".state", el).replaceChildren(j < i ? icon("check") : "");
   });
   if (i != null && i >= 0) select(i);
 }
@@ -266,22 +298,23 @@ function renderOutput(o) {
   const callout = $("#outCallout");
   const body = $("#outBody");
   body.replaceChildren();
+  replay(callout, "enter");
 
   if (o.kind === "turn") {
     const r = parseResults(o.text);
     const nfail = r.blocks.filter(b => b.status === "FAILED").length;
     $("#outTitle").textContent = `Turn ${o.turn} ` + (o.ok ? "ran cleanly" : "stopped at a failure");
-    callout.className = "callout" + (o.ok ? "" : " bad");
+    callout.className = "callout enter" + (o.ok ? "" : " bad");
     $("#calloutTitle").textContent = "Results are on your clipboard.";
     $("#calloutText").textContent = o.ok ? "Paste them into the AI chat to continue."
       : `Paste them into the chat: the AI sees why ${nfail === 1 ? "it" : "they"} failed and can fix it.`;
     const m = /\((turn \d+: .*)\)\s*$/.exec(r.head);
     if (m) body.append(h("div", { class: "res-head", text: m[1] }));
-    r.blocks.forEach(b => {
+    r.blocks.forEach((b, i) => {
       const st = b.status === "ok" ? "ok" : b.status === "FAILED" ? "failed" : "skipped";
       const kind = b.label.split(/\s+/)[0];
       const nlines = b.out ? b.out.split("\n").length : 0;
-      const d = h("details", { class: "res " + st, open: st === "failed" || r.blocks.length <= 3 ? true : null },
+      const d = h("details", { class: "res enter " + st, style: stagger(i), open: st === "failed" || r.blocks.length <= 3 ? true : null },
         h("summary", {},
           h("span", { class: "st" }, icon(st === "ok" ? "check" : st === "failed" ? "x" : "skip")),
           h("span", { class: "lbl", title: b.label, text: `${b.n}  ${b.label}` }),
@@ -294,7 +327,7 @@ function renderOutput(o) {
   } else {
     const titles = { reject: "Rejected: nothing ran", error: "The AI's block was malformed" };
     $("#outTitle").textContent = titles[o.kind] || o.title;
-    callout.className = "callout" + (o.kind === "error" ? " bad" : " neutral");
+    callout.className = "callout enter" + (o.kind === "error" ? " bad" : " neutral");
     $("#calloutTitle").textContent = "On your clipboard.";
     $("#calloutText").textContent = {
       prompt: "Paste it into a new chat with your agent, then add your task.",
@@ -319,7 +352,7 @@ function outNode(text, diff) {
   }));
 }
 
-function renderHistory() {
+function renderHistory(added = false) {
   const ol = $("#history");
   ol.replaceChildren(...S.history.map(o => {
     let ic = KIND_META[o.kind]?.icon || "copy", cls = "muted", sub = "";
@@ -336,6 +369,7 @@ function renderHistory() {
       icon(ic, "ico h-icon " + cls), h("span", { class: "h-title", text: o.title }),
       h("span", { class: "h-time", text: o.time }), h("span", { class: "h-sub", text: sub }));
     li._o = o;
+    if (added && o === S.history[0]) li.classList.add("enter");
     return li;
   }));
   $("#historyEmpty").hidden = S.history.length > 0;
@@ -444,8 +478,9 @@ const handlers = {
   need_workspace: () => { if (!S.ws) show("setup"); },
   pending(d) {
     S.pending = d; S.sel = 0; S.running = false;
-    renderPending();
+    renderPending(true);
     show("review");
+    replay($(".brand-mark"), "dock");
   },
   running(d) {
     S.running = true;
@@ -457,7 +492,7 @@ const handlers = {
     S.history.unshift(o);
     S.history.length = Math.min(S.history.length, 60);
     renderOutput(o);
-    renderHistory();
+    renderHistory(true);
     toast(o.kind === "turn" ? "Results copied to clipboard" : "Copied to clipboard");
   },
 };
@@ -489,7 +524,8 @@ function wire() {
   };
   $("#instrBtn").onclick = cmd.instructions;
   $("#watchBtn").onclick = () => { S.watch = !S.watch; renderWatch(); S.api.set_watch(S.watch); };
-  $("#themeBtn").onclick = async () => applyTheme(await S.api.set_theme(S.theme === "dark" ? "light" : "dark"));
+  $("#themeBtn").onclick = async () => switchTheme(await S.api.set_theme(S.theme === "dark" ? "light" : "dark"));
+  new ResizeObserver(renderMode).observe($("#modeSeg"));
   $("#promptBtn").onclick = cmd.prompt;
   $("#shareBtn").onclick = cmd.share;
   $("#mapBtn").onclick = cmd.map;

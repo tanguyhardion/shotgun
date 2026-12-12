@@ -98,7 +98,7 @@ body {
   overflow: hidden;
   user-select: none;
 }
-body.booting * { transition: none !important; }
+body.booting *, body.booting *::before, body.booting *::after { transition: none !important; }
 button { font: inherit; color: inherit; }
 code, kbd, pre { font-family: var(--font-mono); }
 code { font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--sunken); border: 1px solid var(--line); }
@@ -165,10 +165,17 @@ code { font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--
 .seg button {
   height: 24px; padding: 0 10px; border: 0; border-radius: 5px; background: none;
   color: var(--ink-2); font-size: 12px; cursor: pointer; white-space: nowrap;
-  transition: background .15s, color .15s;
+  transition: color .15s;
 }
 .seg button:hover { color: var(--ink); }
-.seg button[aria-checked="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); font-weight: 600; }
+.seg { position: relative; isolation: isolate; }
+.seg::before {
+  content: ""; position: absolute; z-index: -1; top: 3px; left: 0; height: 24px; width: var(--w, 0);
+  transform: translateX(var(--x, 0)); border-radius: 5px; background: var(--surface);
+  box-shadow: var(--shadow-sm), 0 0 0 1px var(--line);
+  transition: transform .25s var(--ease), width .25s var(--ease);
+}
+.seg button[aria-checked="true"] { color: var(--ink); font-weight: 600; }
 .seg button.risky[aria-checked="true"] { color: var(--bad); }
 .watch {
   display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px;
@@ -491,6 +498,82 @@ code { font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--
 .toast .ico { color: var(--ok); }
 [data-theme="dark"] .toast .ico { color: #1F8A65; }
 @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 6px); } }
+
+/* ------------------------------------------------------------ motion
+   Short and quiet: things arrive, settle and get out of the way. */
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes slideIn { from { opacity: 0; transform: translateX(-8px); } }
+@keyframes popIn { from { opacity: 0; transform: translateY(-4px) scale(.96); } }
+@keyframes stamp { from { transform: scale(.5); opacity: 0; } 60% { transform: scale(1.18); opacity: 1; } }
+@keyframes draw { from { stroke-dashoffset: 24; } }
+@keyframes sheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes dock { 35% { transform: translateX(2.5px); } 65% { transform: translateX(-1.5px); } }
+@keyframes toastOut { to { opacity: 0; transform: translate(-50%, 6px); } }
+
+/* waiting and setup screens: the pieces arrive one after another */
+.hero > * { animation: rise .4s var(--ease) backwards; }
+.hero > :nth-child(2) { animation-delay: .05s; }
+.hero > :nth-child(3) { animation-delay: .1s; }
+.hero > :nth-child(4) { animation-delay: .15s; }
+.hero > :nth-child(5) { animation-delay: .2s; }
+.flow li { transition: transform .2s var(--ease), box-shadow .2s var(--ease); }
+.flow li:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+.flow-n { transition: background .2s, color .2s, border-color .2s; }
+.flow li:hover .flow-n { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
+
+/* lists */
+.act.enter { animation: slideIn .28s var(--ease) backwards; animation-delay: calc(var(--i) * 35ms); }
+.res.enter { animation: rise .3s var(--ease) backwards; animation-delay: calc(var(--i) * 45ms); }
+.history li.enter { animation: slideIn .35s var(--ease); }
+.history li, .side-nav button, .menu button, .act { transition: background .15s, border-color .15s, color .15s, box-shadow .15s, opacity .25s; }
+.side-nav .ico, .menu .ico { transition: transform .2s var(--ease); }
+.side-nav button:hover .ico, .menu button:hover .ico { transform: translateX(2px); }
+.pill { animation: popIn .25s var(--ease) backwards; }
+.pill:nth-child(2) { animation-delay: .05s; }
+.pill:nth-child(3) { animation-delay: .1s; }
+.pill:nth-child(4) { animation-delay: .15s; }
+#pvBody > * { animation: rise .2s var(--ease); }
+
+/* running a turn */
+.act[data-state="running"] { overflow: hidden; }
+.act[data-state="running"]::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, var(--accent-line) 50%, transparent 70%);
+  opacity: .35; animation: sheen 1.4s linear infinite;
+}
+.act[data-state="ok"] .state, .act[data-state="failed"] .state { animation: stamp .3s var(--ease); }
+.act[data-state="ok"] .state .ico, .res.enter .st .ico, .toast .ico { stroke-dasharray: 24; animation: draw .35s var(--ease) backwards; }
+.res.enter .st .ico { animation-delay: calc(var(--i) * 45ms + .15s); }
+.callout.enter { animation: rise .3s var(--ease); }
+.callout.enter > .ico { animation: stamp .4s var(--ease) .1s backwards; }
+
+/* unfolding a result */
+@supports selector(::details-content) {
+  :root { interpolate-size: allow-keywords; }
+  .res::details-content { height: 0; overflow: clip; transition: height .22s var(--ease), content-visibility .22s allow-discrete; }
+  .res[open]::details-content { height: auto; }
+}
+
+/* chrome */
+.brand-mark { overflow: visible; }
+.brand-mark.dock use { animation: dock .5s var(--ease); }
+.menu { transform-origin: top left; animation: popIn .16s var(--ease); }
+.status-msg.swap { animation: fade .25s; }
+.status-dot { transition: background .25s; }
+.watch, .icon-btn { transition: background .15s, color .15s; }
+.icon-btn .ico { transition: transform .35s var(--ease); }
+.icon-btn:hover .ico { transform: rotate(25deg); }
+.toast.out { animation: toastOut .2s ease-in forwards; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+
+/* Windows "Animation effects" off: keep only what shows that work is in progress */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, *::details-content {
+    animation-duration: .01ms !important; animation-delay: 0s !important;
+    animation-iteration-count: 1 !important; transition-duration: .01ms !important;
+  }
+  .act[data-state="running"] .state::after, .btn.loading .ico { animation-duration: .9s !important; animation-iteration-count: infinite !important; }
+}
 
 /* ------------------------------------------------------------ narrow windows */
 @media (max-width: 1180px) {
