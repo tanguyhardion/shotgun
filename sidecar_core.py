@@ -1,0 +1,1059 @@
+"""Sidecar core: parse action blocks written by a web AI, run them in a workspace
+folder, snapshot what they change, and format the results to paste back.
+
+No GUI code here, so it can be tested on its own. Standard library only; Office
+and PDF libraries are used when installed.
+"""
+from __future__ import annotations
+
+import base64
+import codecs
+import difflib
+import hashlib
+import importlib.util
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import time
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+MARKER = "### SIDECAR"            # clipboard text starting with this is ours: never parsed
+SIDECAR_DIR = ".sidecar"
+SKIP_DIRS = {".sidecar", ".git", "node_modules", "__pycache__", ".venv", "venv", ".idea", ".vscode"}
+SKILLS_DIR = Path(__file__).resolve().parent / "skills"
+READ_ONLY = {"READ", "LIST", "GLOB", "GREP", "SKILL"}
+BLOCK_ACTIONS = {"WRITE", "EDIT", "PS", "PY"}
+LINE_ACTIONS = {"READ", "LIST", "GLOB", "GREP", "DELETE", "ATTACH", "SKILL"}
+ALL_ACTIONS = BLOCK_ACTIONS | LINE_ACTIONS
+REQUIRED = {"READ": "path", "WRITE": "path", "EDIT": "path", "DELETE": "path",
+            "ATTACH": "path", "GLOB": "pattern", "GREP": "pattern", "SKILL": "name"}
+OFFICE_EXT = {".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".pdf"}
+LEGACY_EXT = {".doc", ".xls", ".ppt"}
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff"}
+
+
+@dataclass
+class Settings:
+    max_output_chars: int = 12000      # per action, before head/tail truncation
+    max_total_chars: int = 60000       # whole results message
+    default_timeout: int = 120         # seconds, PS and PY
+    max_timeout: int = 1800
+    snapshot_limit_mb: int = 200       # full-workspace snapshot before scripts, if smaller
+    read_limit: int = 400              # default lines per READ
+    powershell: str = "powershell"     # or "pwsh"
+
+
+class ParseError(Exception):
+    pass
+
+
+class ActionError(Exception):
+    pass
+
+
+@dataclass
+class Action:
+    kind: str
+    attrs: dict
+    body: str = ""
+    edits: list = field(default_factory=list)   # [(old, new), ...]
+    line: int = 0
+
+    @property
+    def path(self):
+        return self.attrs.get("path")
+
+    def label(self) -> str:
+        if self.kind in ("PS", "PY"):
+            first = next((l.strip() for l in self.body.splitlines() if l.strip()), "")
+            return f"{self.kind}  {first[:70]}"
+        main = self.attrs.get("path") or self.attrs.get("pattern") or self.attrs.get("name") or "."
+        extra = " ".join(f"{k}={v}" for k, v in self.attrs.items() if k not in ("path", "pattern", "name"))
+        return f"{self.kind}  {main}" + (f"  ({extra})" if extra else "")
+
+
+# --------------------------------------------------------------------------- parsing
+
+ATTR_RE = re.compile(r'(\w+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|(\S+))')
+
+
+def parse_attrs(s: str) -> dict:
+    attrs = {}
+    for m in ATTR_RE.finditer(s):
+        val = next(g for g in (m.group(2), m.group(3), m.group(4)) if g is not None)
+        attrs[m.group(1).lower()] = val
+    return attrs
+
+
+def _parse_edit_body(body: list[str], line: int) -> list:
+    pairs, old, new, mode = [], None, None, None
+    for l in body:
+        tag = l.strip().upper()
+        if tag == "@@OLD":
+            if mode == "new":
+                pairs.append(("\n".join(old), "\n".join(new)))
+            old, new, mode = [], None, "old"
+        elif tag == "@@NEW":
+            if mode != "old":
+                raise ParseError(f"line {line}: @@NEW without a preceding @@OLD in EDIT")
+            new, mode = [], "new"
+        elif mode == "old":
+            old.append(l)
+        elif mode == "new":
+            new.append(l)
+        elif l.strip():
+            raise ParseError(f"line {line}: EDIT content must start with @@OLD")
+    if mode == "old":
+        raise ParseError(f"line {line}: EDIT has @@OLD but no @@NEW")
+    if mode == "new":
+        pairs.append(("\n".join(old), "\n".join(new)))
+    if not pairs:
+        raise ParseError(f"line {line}: EDIT needs at least one @@OLD / @@NEW pair")
+    for old_text, _ in pairs:
+        if not old_text.strip():
+            raise ParseError(f"line {line}: an @@OLD section is empty (use WRITE to create files)")
+    return pairs
+
+
+def parse(text: str):
+    """Return a list of Actions, or None when the text holds no action block.
+    Raises ParseError for a malformed block."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    start = next((i for i, l in enumerate(lines) if l.strip().upper() == "@@ACTIONS"), None)
+    if start is None:
+        return None
+    actions, i = [], start + 1
+    while True:
+        if i >= len(lines):
+            raise ParseError("found @@ACTIONS but no @@DONE: the block looks cut off")
+        s = lines[i].strip()
+        if not s or s.startswith("#") or s.startswith("```") or s.startswith("~~~"):
+            i += 1
+            continue
+        if s.upper() == "@@DONE":
+            break
+        m = re.match(r"@@([A-Za-z]+)\b(.*)$", s)
+        if not m:
+            raise ParseError(f"line {i + 1}: expected an @@ACTION line, got: {s[:80]}")
+        kind = m.group(1).upper()
+        if kind not in ALL_ACTIONS:
+            raise ParseError(f"line {i + 1}: unknown action @@{kind} "
+                             f"(valid: {', '.join(sorted(ALL_ACTIONS))})")
+        act = Action(kind, parse_attrs(m.group(2)), line=i + 1)
+        i += 1
+        if kind in BLOCK_ACTIONS:
+            body = []
+            while True:
+                if i >= len(lines):
+                    raise ParseError(f"line {act.line}: @@{kind} has no closing @@END")
+                if lines[i].strip() == "@@END":
+                    i += 1
+                    break
+                body.append(lines[i])
+                i += 1
+            if kind == "EDIT":
+                act.edits = _parse_edit_body(body, act.line)
+            else:
+                act.body = "\n".join(body)
+            if kind in ("PS", "PY") and not act.body.strip():
+                raise ParseError(f"line {act.line}: @@{kind} has an empty script")
+        need = REQUIRED.get(kind)
+        if need and not act.attrs.get(need):
+            raise ParseError(f'line {act.line}: @@{kind} needs {need}="..."')
+        actions.append(act)
+    if not actions:
+        raise ParseError("the action block is empty")
+    return actions
+
+
+# --------------------------------------------------------------------------- workspace
+
+class Workspace:
+    def __init__(self, root):
+        self.root = Path(root).resolve()
+        self.meta = self.root / SIDECAR_DIR
+        self.meta.mkdir(exist_ok=True)
+
+    def resolve(self, p: str, must_exist=False) -> Path:
+        if not p or not p.strip():
+            raise ActionError("missing path")
+        pp = Path(p.strip().strip('"'))
+        full = (pp if pp.is_absolute() else self.root / pp).resolve()
+        if full != self.root and self.root not in full.parents:
+            raise ActionError(f"path is outside the workspace: {p}")
+        rel = full.relative_to(self.root)
+        if rel.parts and rel.parts[0].lower() == SIDECAR_DIR:
+            raise ActionError("the .sidecar folder is reserved for Sidecar")
+        if must_exist and not full.exists():
+            raise ActionError(f"not found: {p}" + self._suggest(full.name))
+        return full
+
+    def _suggest(self, name: str) -> str:
+        hits = [self.rel(f) for f in self.iter_files() if f.name.lower() == name.lower()][:5]
+        return ("; files with that name: " + ", ".join(hits)) if hits else ""
+
+    def rel(self, full: Path) -> str:
+        r = full.relative_to(self.root).as_posix()
+        return r if r != "." else "."
+
+    def iter_files(self, base: Path | None = None):
+        for dirpath, dirnames, filenames in os.walk(base or self.root):
+            dirnames[:] = sorted(d for d in dirnames if d.lower() not in SKIP_DIRS)
+            for f in sorted(filenames):
+                yield Path(dirpath) / f
+
+    def scan(self) -> dict:
+        out = {}
+        for f in self.iter_files():
+            try:
+                st = f.stat()
+                out[self.rel(f)] = (st.st_mtime_ns, st.st_size)
+            except OSError:
+                pass
+        return out
+
+    def next_turn(self) -> int:
+        state = self.meta / "state.json"
+        n = 1
+        if state.exists():
+            try:
+                n = json.loads(state.read_text("utf-8")).get("turn", 0) + 1
+            except (ValueError, OSError):
+                pass
+        state.write_text(json.dumps({"turn": n}), "utf-8")
+        return n
+
+
+# --------------------------------------------------------------------------- text files
+
+def read_text_file(path: Path):
+    """Return (text with \\n newlines, encoding, newline). Raises ActionError if binary."""
+    data = path.read_bytes()
+    if data.startswith(codecs.BOM_UTF8):
+        enc = "utf-8-sig"
+    elif data.startswith(codecs.BOM_UTF16_LE) or data.startswith(codecs.BOM_UTF16_BE):
+        enc = "utf-16"
+    else:
+        if b"\x00" in data[:8192]:
+            raise ActionError(f"{path.name} is a binary file ({len(data):,} bytes); use PY to work with it")
+        enc = "utf-8"
+    try:
+        text = data.decode(enc)
+    except UnicodeDecodeError:
+        enc = "cp1252"
+        try:
+            text = data.decode(enc)
+        except UnicodeDecodeError:
+            enc, text = "latin-1", data.decode("latin-1")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    return text.replace("\r\n", "\n"), enc, newline
+
+
+def write_text_file(path: Path, text: str, enc="utf-8", newline="\n"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.replace("\n", newline).encode(enc))
+
+
+# --------------------------------------------------------------------------- extraction for READ
+
+def _zip_xml_text(path: Path, member_re: str, para_tag: str, text_tag: str, label: str):
+    lines = []
+    with zipfile.ZipFile(path) as z:
+        names = sorted((n for n in z.namelist() if re.fullmatch(member_re, n)),
+                       key=lambda n: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", n)])
+        for n in names:
+            xml = z.read(n).decode("utf-8", "replace")
+            if label:
+                lines.append(f"== {label} {re.search(r'(\d+)', n.split('/')[-1]).group(1)} ==")
+            for chunk in re.split(rf"</{para_tag}>", xml):
+                t = "".join(re.findall(rf"<{text_tag}(?:\s[^>]*)?>([^<]*)</{text_tag}>", chunk))
+                if t.strip():
+                    lines.append(_unescape(t))
+    return lines
+
+
+def _unescape(s):
+    return (s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"')
+             .replace("&apos;", "'").replace("&amp;", "&"))
+
+
+def _docx_lines(path):
+    if importlib.util.find_spec("docx"):
+        try:
+            return _docx_lines_lib(path)
+        except Exception as e:
+            lines = _zip_xml_text(path, r"word/document\.xml", "w:p", "w:t", "")
+            return lines, f"Word text extract from raw XML (python-docx couldn't open it: {e}; read-only view)"
+    return (_zip_xml_text(path, r"word/document\.xml", "w:p", "w:t", ""),
+            "Word text extract from raw XML (python-docx not installed; read-only view)")
+
+
+def _docx_lines_lib(path):
+    import docx
+    d = docx.Document(str(path))
+    lines = []
+    for i, p in enumerate(d.paragraphs):
+        if p.text.strip():
+            lines.append(f"[p{i} {p.style.name}] {p.text}")
+    for ti, t in enumerate(d.tables):
+        lines.append(f"== table {ti} ({len(t.rows)}x{len(t.columns)}) ==")
+        for ri, row in enumerate(t.rows):
+            lines.append(f"[t{ti} r{ri}] " + " | ".join(c.text.replace("\n", " / ") for c in row.cells))
+    return lines, "Word text extract via python-docx (read-only view; [pN] = doc.paragraphs[N])"
+
+
+def _xlsx_lines(path):
+    if not importlib.util.find_spec("openpyxl"):
+        return (["(openpyxl is not installed: pip install openpyxl)"]
+                + _zip_xml_text(path, r"xl/sharedStrings\.xml", "si", "t", ""),
+                "Excel: shared strings only, openpyxl missing")
+    import openpyxl
+    wf = openpyxl.load_workbook(str(path), read_only=True)
+    wv = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
+    lines = []
+    for name in wf.sheetnames:
+        sf, sv = wf[name], wv[name]
+        lines.append(f"== sheet '{name}' (dims {sf.calculate_dimension()}) ==")
+        for rf, rv in zip(sf.iter_rows(), sv.iter_rows()):
+            cells = []
+            for cf, cv in zip(rf, rv):
+                if cf.value is None or not hasattr(cf, "coordinate"):
+                    continue
+                if isinstance(cf.value, str) and cf.value.startswith("="):
+                    shown = "not calculated yet" if cv.value is None else f"={cv.value}"
+                    cells.append(f"{cf.coordinate}: {cf.value} [{shown}]")
+                else:
+                    cells.append(f"{cf.coordinate}: {cf.value}")
+            if cells:
+                lines.append("  ".join(cells))
+    wf.close()
+    wv.close()
+    return lines, "Excel extract via openpyxl (read-only view; formulas shown with [=cached value])"
+
+
+def _pptx_lines(path):
+    if importlib.util.find_spec("pptx"):
+        try:
+            return _pptx_lines_lib(path)
+        except Exception as e:
+            lines = _zip_xml_text(path, r"ppt/slides/slide\d+\.xml", "a:p", "a:t", "slide")
+            return lines, f"PowerPoint text extract from raw XML (python-pptx couldn't open it: {e}; read-only view)"
+    return (_zip_xml_text(path, r"ppt/slides/slide\d+\.xml", "a:p", "a:t", "slide"),
+            "PowerPoint text extract from raw XML (python-pptx not installed; read-only view)")
+
+
+def _pptx_lines_lib(path):
+    import pptx
+    prs = pptx.Presentation(str(path))
+    lines = []
+    for si, s in enumerate(prs.slides, 1):
+        lines.append(f"== slide {si} (layout: {s.slide_layout.name}) ==")
+        for sh in s.shapes:
+            if sh.has_text_frame and sh.text_frame.text.strip():
+                lines.append(f"[{sh.name}] " + sh.text_frame.text.replace("\n", " / "))
+            elif getattr(sh, "has_table", False) and sh.has_table:
+                for r in sh.table.rows:
+                    lines.append(f"[{sh.name} table] " + " | ".join(c.text for c in r.cells))
+            else:
+                lines.append(f"[{sh.name}] ({sh.shape_type})")
+        if s.has_notes_slide and s.notes_slide.notes_text_frame.text.strip():
+            lines.append("notes: " + s.notes_slide.notes_text_frame.text.replace("\n", " / "))
+    return lines, "PowerPoint extract via python-pptx (read-only view)"
+
+
+def _pdf_lines(path):
+    for mod in ("pdfplumber", "fitz", "pypdf"):
+        if not importlib.util.find_spec(mod):
+            continue
+        lines = []
+        if mod == "pdfplumber":
+            import pdfplumber
+            with pdfplumber.open(str(path)) as pdf:
+                pages = [(p.extract_text() or "") for p in pdf.pages]
+        elif mod == "fitz":
+            import fitz
+            with fitz.open(str(path)) as doc:
+                pages = [p.get_text() for p in doc]
+        else:
+            import pypdf
+            pages = [(p.extract_text() or "") for p in pypdf.PdfReader(str(path)).pages]
+        for n, t in enumerate(pages, 1):
+            lines.append(f"== page {n} ==")
+            lines.extend(l for l in t.splitlines() if l.strip())
+        return lines, f"PDF text extract via {mod} ({len(pages)} pages; read-only view)"
+    raise ActionError("no PDF library installed (pip install pypdf or pdfplumber)")
+
+
+def extract_lines(path: Path):
+    """Return (lines, description) for READ."""
+    ext = path.suffix.lower()
+    if ext in (".docx", ".docm"):
+        return _docx_lines(path)
+    if ext in (".xlsx", ".xlsm"):
+        return _xlsx_lines(path)
+    if ext in (".pptx", ".pptm"):
+        return _pptx_lines(path)
+    if ext == ".pdf":
+        return _pdf_lines(path)
+    if ext in LEGACY_EXT:
+        raise ActionError(f"{ext} is a legacy binary format; convert it first "
+                          "(LibreOffice: soffice --headless --convert-to docx/xlsx/pptx)")
+    if ext in IMAGE_EXT:
+        size = path.stat().st_size
+        desc = f"image, {size:,} bytes"
+        if importlib.util.find_spec("PIL"):
+            from PIL import Image
+            with Image.open(path) as im:
+                desc += f", {im.width}x{im.height} px, mode {im.mode}"
+        raise ActionError(desc + " (Sidecar can't show images to you; ATTACH it to have the user upload it)")
+    text, enc, nl = read_text_file(path)
+    return text.split("\n"), f"text ({enc}, {'CRLF' if nl == chr(13) + chr(10) else 'LF'})"
+
+
+# --------------------------------------------------------------------------- snapshots / undo
+
+class TurnRecord:
+    """Backups of everything a turn changes, so the user can undo it."""
+
+    def __init__(self, ws: Workspace, turn: int):
+        self.ws, self.turn = ws, turn
+        self.dir = ws.meta / "snapshots" / f"turn{turn:04d}"
+        self.saved: dict[str, str | None] = {}     # rel -> backup path, or None if it didn't exist
+        self.prescan: dict | None = None
+        self.full_snapshot = False
+
+    def save(self, full: Path):
+        rel = self.ws.rel(full)
+        if rel in self.saved:
+            return
+        if full.exists():
+            dest = self.dir / "files" / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if full.is_dir():
+                shutil.copytree(full, dest, dirs_exist_ok=True)
+            else:
+                shutil.copy2(full, dest)
+            self.saved[rel] = str(dest)
+        else:
+            self.saved[rel] = None
+
+    def before_script(self, limit_mb: int) -> str:
+        """Snapshot the whole workspace before the first script of the turn, if small enough."""
+        if self.prescan is not None:
+            return ""
+        self.prescan = self.ws.scan()
+        total = sum(size for _, size in self.prescan.values())
+        if total > limit_mb * 1024 * 1024:
+            return (f"note: workspace is {total / 1e6:.0f} MB, over the {limit_mb} MB snapshot limit; "
+                    "changes made by scripts in this turn can't be undone")
+        for rel in self.prescan:
+            self.save(self.ws.root / rel)
+        self.full_snapshot = True
+        return ""
+
+    def has_changes(self) -> bool:
+        return bool(self.saved) or self.prescan is not None
+
+    def persist(self):
+        if not self.has_changes():
+            return
+        self.dir.mkdir(parents=True, exist_ok=True)
+        (self.dir / "record.json").write_text(json.dumps(
+            {"turn": self.turn, "saved": self.saved, "prescan": list(self.prescan or []),
+             "had_prescan": self.prescan is not None, "full_snapshot": self.full_snapshot}), "utf-8")
+
+    @staticmethod
+    def load(ws: Workspace, d: Path) -> "TurnRecord":
+        data = json.loads((d / "record.json").read_text("utf-8"))
+        r = TurnRecord(ws, data["turn"])
+        r.saved = data["saved"]
+        r.prescan = {k: None for k in data["prescan"]} if data["had_prescan"] else None
+        r.full_snapshot = data["full_snapshot"]
+        return r
+
+    def undo(self):
+        trash = self.ws.meta / "trash" / f"undo-turn{self.turn:04d}"
+        restored, removed = [], []
+
+        def to_trash(full: Path, rel: str):
+            dest = trash / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(full), str(dest))
+            removed.append(rel)
+
+        if self.prescan is not None and self.full_snapshot:
+            for rel in self.ws.scan():
+                if rel not in self.prescan and rel not in self.saved:
+                    to_trash(self.ws.root / rel, rel)
+        for rel, bak in self.saved.items():
+            full = self.ws.root / rel
+            if bak is None:
+                if full.exists():
+                    to_trash(full, rel)
+                continue
+            if full.is_dir():
+                shutil.rmtree(full)
+            elif full.exists():
+                full.unlink()
+            full.parent.mkdir(parents=True, exist_ok=True)
+            if Path(bak).is_dir():
+                shutil.copytree(bak, full)
+            else:
+                shutil.copy2(bak, full)
+            restored.append(rel)
+        shutil.rmtree(self.dir, ignore_errors=True)
+        return restored, removed
+
+
+def undo_last(ws: Workspace):
+    snaps = ws.meta / "snapshots"
+    dirs = sorted(d for d in snaps.glob("turn*") if (d / "record.json").exists()) if snaps.exists() else []
+    if not dirs:
+        return None
+    rec = TurnRecord.load(ws, dirs[-1])
+    restored, removed = rec.undo()
+    return rec.turn, restored, removed
+
+
+def prune_snapshots(ws: Workspace, keep=20):
+    snaps = ws.meta / "snapshots"
+    if snaps.exists():
+        for d in sorted(snaps.glob("turn*"))[:-keep]:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+# --------------------------------------------------------------------------- processes
+
+def python_exe() -> str:
+    exe = Path(sys.executable)
+    if exe.name.lower() == "pythonw.exe" and (exe.parent / "python.exe").exists():
+        return str(exe.parent / "python.exe")
+    return str(exe)
+
+
+def _clean_clixml(err: str) -> str:
+    if not err.lstrip().startswith("#< CLIXML"):
+        return err
+    parts = re.findall(r'<S S="Error">(.*?)</S>', err, re.S)
+    text = "".join(parts).replace("_x000D__x000A_", "\n").replace("_x000A_", "\n")
+    return _unescape(text)
+
+
+def run_process(cmd, cwd, timeout, env=None):
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    t0 = time.time()
+    p = subprocess.Popen(cmd, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, env=env, creationflags=flags)
+    timed_out = False
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True,
+                           creationflags=flags)
+        else:
+            p.kill()
+        out, err = p.communicate()
+    dec = lambda b: b.decode("utf-8", "replace").replace("\r\n", "\n")
+    return p.returncode, dec(out), _clean_clixml(dec(err)), time.time() - t0, timed_out
+
+
+# --------------------------------------------------------------------------- running actions
+
+def truncate(s: str, limit: int) -> str:
+    if len(s) <= limit:
+        return s
+    head, tail = s[: int(limit * 0.6)], s[-int(limit * 0.4):]
+    return f"{head}\n... [{len(s) - len(head) - len(tail):,} characters cut by Sidecar] ...\n{tail}"
+
+
+def _diff(old: str, new: str, name: str, max_lines=80) -> str:
+    d = list(difflib.unified_diff(old.split("\n"), new.split("\n"), f"a/{name}", f"b/{name}",
+                                  lineterm="", n=2))
+    if len(d) > max_lines:
+        d = d[:max_lines] + [f"... ({len(d) - max_lines} more diff lines)"]
+    return "\n".join(d)
+
+
+def _int(a: Action, key, default, lo=None, hi=None):
+    try:
+        v = int(a.attrs.get(key, default))
+    except ValueError:
+        raise ActionError(f"{key} must be a number")
+    if lo is not None:
+        v = max(lo, v)
+    if hi is not None:
+        v = min(hi, v)
+    return v
+
+
+def _truthy(v) -> bool:
+    return str(v).lower() in ("1", "true", "yes", "y")
+
+
+def apply_edits(text: str, edits, replace_all=False):
+    count = 0
+    for k, (old, new) in enumerate(edits, 1):
+        n = text.count(old)
+        if n == 0:
+            raise ActionError(f"edit {k}: the @@OLD text was not found." + _edit_hint(text, old))
+        if n > 1 and not replace_all:
+            raise ActionError(f"edit {k}: the @@OLD text appears {n} times; include more surrounding "
+                              "lines to make it unique, or add all=true")
+        text = text.replace(old, new) if replace_all else text.replace(old, new, 1)
+        count += n if replace_all else 1
+    return text, count
+
+
+def _edit_hint(text: str, old: str) -> str:
+    norm = lambda s: "\n".join(l.strip() for l in s.split("\n"))
+    if norm(old) in norm(text):
+        return " The text exists with different indentation/whitespace; copy it exactly from READ output."
+    first = next((l.strip() for l in old.split("\n") if l.strip()), "")
+    for n, l in enumerate(text.split("\n"), 1):
+        if first and first in l:
+            return f" Its first line appears at line {n}; READ around there and copy the text exactly."
+    if re.match(r"^\s*\d+\t", old):
+        return " Don't include READ's line-number prefixes in @@OLD."
+    return " READ the file again; it may have changed."
+
+
+class Runner:
+    def __init__(self, ws: Workspace, settings: Settings | None = None, attach_cb=None):
+        self.ws, self.s, self.attach_cb = ws, settings or Settings(), attach_cb
+
+    # ---- each action returns (ok, output)
+    def do_read(self, a, rec):
+        full = self.ws.resolve(a.path, must_exist=True)
+        if full.is_dir():
+            return self.do_list(Action("LIST", {"path": a.path}), rec)
+        lines, desc = extract_lines(full)
+        off = _int(a, "offset", 1, lo=1)
+        lim = _int(a, "limit", self.s.read_limit, lo=1, hi=5000)
+        sel = lines[off - 1: off - 1 + lim]
+        end = off + len(sel) - 1
+        head = f"{desc}; {len(lines)} lines"
+        if not lines or (len(lines) == 1 and not lines[0]):
+            return True, head + "\n(empty file)"
+        if not sel:
+            return False, f"{head}; offset {off} is past the end"
+        head += f"; showing {off}-{end}"
+        body = "\n".join(f"{n:>6}\t{l[:2000]}" for n, l in enumerate(sel, off))
+        more = f"\n... {len(lines) - end} more lines (READ with offset={end + 1})" if end < len(lines) else ""
+        return True, f"{head}\n{body}{more}"
+
+    def do_list(self, a, rec):
+        base = self.ws.resolve(a.attrs.get("path", "."), must_exist=True)
+        depth = _int(a, "depth", 2, lo=1, hi=6)
+        out, cap = [], 400
+        for dirpath, dirnames, filenames in os.walk(base):
+            d = Path(dirpath)
+            lvl = len(d.relative_to(base).parts)
+            dirnames[:] = sorted(x for x in dirnames if x.lower() not in SKIP_DIRS)
+            if lvl >= depth:
+                if dirnames:
+                    out.append("  " * lvl + f"({len(dirnames)} more folders inside)")
+                dirnames[:] = []
+            if d != base:
+                out.append("  " * (lvl - 1) + d.name + "/")
+            for f in sorted(filenames):
+                try:
+                    size = (d / f).stat().st_size
+                except OSError:
+                    size = 0
+                out.append("  " * lvl + f"{f}  ({_human(size)})")
+            if len(out) > cap:
+                out = out[:cap] + ["... (listing cut; use GLOB to narrow down)"]
+                break
+        return True, f"{self.ws.rel(base)}/\n" + ("\n".join(out) or "(empty folder)")
+
+    def do_glob(self, a, rec):
+        pat = a.attrs["pattern"].replace("\\", "/")
+        hits = []
+        for f in self.ws.root.glob(pat):
+            rel = f.relative_to(self.ws.root)
+            if any(p.lower() in SKIP_DIRS for p in rel.parts) or not f.is_file():
+                continue
+            hits.append(f)
+        hits.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+        lines = [f"{self.ws.rel(f)}  ({_human(f.stat().st_size)})" for f in hits[:200]]
+        extra = f"\n... {len(hits) - 200} more" if len(hits) > 200 else ""
+        return True, (f"{len(hits)} file(s), newest first\n" + "\n".join(lines) + extra) if hits else "no matches"
+
+    def do_grep(self, a, rec):
+        flags = re.I if _truthy(a.attrs.get("i", "false")) else 0
+        try:
+            rx = re.compile(a.attrs["pattern"], flags)
+        except re.error as e:
+            raise ActionError(f"bad regex: {e}")
+        pat = a.attrs.get("glob", "**/*").replace("\\", "/")
+        out, nfiles = [], 0
+        for f in self.ws.root.glob(pat):
+            rel = f.relative_to(self.ws.root)
+            if (not f.is_file() or any(p.lower() in SKIP_DIRS for p in rel.parts)
+                    or f.suffix.lower() in OFFICE_EXT | IMAGE_EXT or f.stat().st_size > 5_000_000):
+                continue
+            try:
+                text, _, _ = read_text_file(f)
+            except (ActionError, OSError):
+                continue
+            hit = False
+            for n, l in enumerate(text.split("\n"), 1):
+                if rx.search(l):
+                    out.append(f"{rel.as_posix()}:{n}: {l.strip()[:300]}")
+                    hit = True
+                    if len(out) >= 200:
+                        break
+            nfiles += hit
+            if len(out) >= 200:
+                out.append("... (stopped at 200 matches)")
+                break
+        note = "\n(GREP skips Office/PDF files; use PY to search those)"
+        return True, (f"{len(out)} match(es) in {nfiles} file(s)\n" + "\n".join(out) if out else "no matches") + note
+
+    def do_write(self, a, rec):
+        full = self.ws.resolve(a.path)
+        if full.suffix.lower() in OFFICE_EXT | LEGACY_EXT | IMAGE_EXT:
+            raise ActionError(f"WRITE is for text files; create {full.suffix} files with PY")
+        if full.is_dir():
+            raise ActionError(f"{a.path} is a folder")
+        enc, nl, old, existed = a.attrs.get("encoding", "utf-8"), "\n", None, full.exists()
+        if existed:
+            try:
+                old, enc0, nl = read_text_file(full)
+                enc = a.attrs.get("encoding", "utf-8" if enc0 in ("cp1252", "latin-1") else enc0)
+            except ActionError:
+                pass
+        if "newline" in a.attrs:
+            nl = "\r\n" if a.attrs["newline"].lower() == "crlf" else "\n"
+        content = a.body + ("\n" if a.body and not a.body.endswith("\n") else "")
+        rec.save(full)
+        try:
+            write_text_file(full, content, enc, nl)
+        except LookupError:
+            raise ActionError(f"unknown encoding {enc}")
+        n = content.count("\n")
+        if not existed:
+            return True, f"created {self.ws.rel(full)} ({n} lines)"
+        diff = _diff(old, content, self.ws.rel(full)) if old is not None else ""
+        return True, f"overwrote {self.ws.rel(full)} ({n} lines)" + (f"\n{diff}" if diff else "\n(no changes)")
+
+    def do_edit(self, a, rec):
+        full = self.ws.resolve(a.path, must_exist=True)
+        if full.suffix.lower() in OFFICE_EXT:
+            raise ActionError(f"EDIT works on text files; change {full.suffix} files with PY")
+        text, enc, nl = read_text_file(full)
+        new, count = apply_edits(text, a.edits, _truthy(a.attrs.get("all", "false")))
+        rec.save(full)
+        write_text_file(full, new, enc, nl)
+        return True, f"OK, {count} replacement(s) in {self.ws.rel(full)}\n{_diff(text, new, self.ws.rel(full))}"
+
+    def do_delete(self, a, rec):
+        full = self.ws.resolve(a.path, must_exist=True)
+        if full == self.ws.root:
+            raise ActionError("can't delete the workspace itself")
+        rec.save(full)
+        dest = self.ws.meta / "trash" / f"turn{rec.turn:04d}" / self.ws.rel(full)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(full), str(dest))
+        return True, f"moved {self.ws.rel(full)} to Sidecar's trash (undo-able)"
+
+    def do_attach(self, a, rec):
+        full = self.ws.resolve(a.path, must_exist=True)
+        if self.attach_cb:
+            self.attach_cb(full)
+        return True, f"showed {self.ws.rel(full)} to the user to attach to the chat; wait for the upload"
+
+    def do_skill(self, a, rec):
+        names = list_skills()
+        name = a.attrs["name"].strip().lower()
+        d = (SKILLS_DIR / name).resolve()
+        if name not in names or SKILLS_DIR.resolve() not in d.parents:
+            raise ActionError(f"no skill named '{name}'. Available: {', '.join(names) or 'none installed'}")
+        f = (d / a.attrs.get("file", "SKILL.md")).resolve()
+        if d not in f.parents or not f.is_file():
+            raise ActionError(f"no file {a.attrs.get('file')} in skill {name}")
+        files = sorted(p.relative_to(d).as_posix() for p in d.rglob("*")
+                       if p.is_file() and "__pycache__" not in p.parts)
+        text, _, _ = read_text_file(f)
+        head = (f"skill '{name}', file {f.relative_to(d).as_posix()}\n"
+                f"skill folder (absolute; run its scripts from PY/PS with this path): {d}\n"
+                f"files: {', '.join(files[:80])}\n"
+                "NOTE: skill guides were written for Linux. On this Windows machine: use `python` not `python3`; "
+                "Python's zipfile instead of `zip`/`unzip` (repack Office files with the snippet from your Sidecar "
+                "instructions, no folder entries); PowerShell instead of bash. scripts/office/soffice.py and "
+                "xlsx/scripts/recalc.py do NOT work on Windows (they need Unix sockets): call LibreOffice directly "
+                "with the path listed under 'This computer', if it's installed. Other Python helper scripts (validate.py, "
+                "merge_runs.py, comment.py, slide_text.py, the pdf form scripts) work. docx-js / pptxgenjs need "
+                "Node.js and the npm package; if missing, use python-docx / python-pptx.\n"
+                "----\n")
+        return True, head + text
+
+    def _script(self, a, rec, cmd, ext):
+        note = rec.before_script(self.s.snapshot_limit_mb)
+        timeout = _int(a, "timeout", self.s.default_timeout, lo=1, hi=self.s.max_timeout)
+        before = self.ws.scan()
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        code, out, err, secs, timed_out = run_process(cmd, self.ws.root, timeout, env)
+        after = self.ws.scan()
+        created = [r for r in after if r not in before]
+        deleted = [r for r in before if r not in after]
+        modified = [r for r in after if r in before and after[r] != before[r]]
+        parts = [f"exit code {code} in {secs:.1f}s" + (f" (KILLED after {timeout}s timeout)" if timed_out else "")]
+        if note:
+            parts.append(note)
+        if out.strip():
+            parts.append("stdout:\n" + truncate(out.rstrip(), self.s.max_output_chars))
+        if err.strip():
+            parts.append("stderr:\n" + truncate(err.rstrip(), self.s.max_output_chars // 2))
+        if not out.strip() and not err.strip():
+            parts.append("(no output)")
+        changes = [f"{k}: {', '.join(v[:30])}" + (f" (+{len(v) - 30} more)" if len(v) > 30 else "")
+                   for k, v in (("created", created), ("modified", modified), ("deleted", deleted)) if v]
+        parts.append("workspace changes: " + ("; ".join(changes) if changes else "none"))
+        return code == 0 and not timed_out, "\n".join(parts)
+
+    def do_py(self, a, rec):
+        tmp = self.ws.meta / "tmp"
+        tmp.mkdir(exist_ok=True)
+        f = tmp / f"turn{rec.turn:04d}_line{a.line}.py"
+        f.write_text(a.body + "\n", "utf-8")
+        return self._script(a, rec, [python_exe(), "-X", "utf8", str(f)], ".py")
+
+    def do_ps(self, a, rec):
+        prelude = ("$ProgressPreference='SilentlyContinue'\n"
+                   "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8\n"
+                   "$OutputEncoding=[System.Text.Encoding]::UTF8\n")
+        script = prelude + a.body
+        exe = self.s.powershell
+        base = [exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"]
+        if len(script) < 7000:
+            enc = base64.b64encode(script.encode("utf-16-le")).decode()
+            cmd = base + ["-EncodedCommand", enc]
+        else:
+            tmp = self.ws.meta / "tmp"
+            tmp.mkdir(exist_ok=True)
+            f = tmp / f"turn{rec.turn:04d}_line{a.line}.ps1"
+            f.write_bytes(codecs.BOM_UTF8 + script.encode("utf-8"))
+            cmd = base + ["-File", str(f)]
+        return self._script(a, rec, cmd, ".ps1")
+
+    # ---- turn
+    def run_turn(self, actions, turn: int, progress=None):
+        rec = TurnRecord(self.ws, turn)
+        handlers = {"READ": self.do_read, "LIST": self.do_list, "GLOB": self.do_glob, "GREP": self.do_grep,
+                    "WRITE": self.do_write, "EDIT": self.do_edit, "DELETE": self.do_delete,
+                    "ATTACH": self.do_attach, "PS": self.do_ps, "PY": self.do_py, "SKILL": self.do_skill}
+        blocks, failed_at = [], None
+        for i, a in enumerate(actions, 1):
+            if failed_at:
+                blocks.append(f"[{i}] {a.label()}  -> SKIPPED (action {failed_at} failed)")
+                continue
+            if progress:
+                progress(f"Running {i}/{len(actions)}: {a.label()}")
+            try:
+                ok, out = handlers[a.kind](a, rec)
+            except ActionError as e:
+                ok, out = False, str(e)
+            except Exception as e:  # unexpected: report it to the AI rather than crash
+                ok, out = False, f"{type(e).__name__}: {e}"
+            status = "ok" if ok else "FAILED"
+            limit = 45000 if a.kind == "SKILL" else self.s.max_output_chars
+            blocks.append(f"[{i}] {a.label()}  -> {status}\n{truncate(out, limit)}")
+            if not ok:
+                failed_at = i
+        rec.persist()
+        prune_snapshots(self.ws)
+        ran = (failed_at or len(actions))
+        summary = (f"{ran}/{len(actions)} actions ran" + (f", action {failed_at} failed" if failed_at else ", all ok"))
+        text = (f"{MARKER} RESULTS (turn {turn}: {summary})\n\n" + "\n\n".join(blocks)
+                + "\n\n### END RESULTS: continue with the next @@ACTIONS block, or, if the task is done, "
+                  "reply to the user with a summary and no block.")
+        text = truncate(text, self.s.max_total_chars)
+        self._log(turn, actions, text)
+        return text, rec, failed_at is None
+
+    def _log(self, turn, actions, results):
+        with open(self.ws.meta / "log.md", "a", encoding="utf-8") as f:
+            f.write(f"\n\n## Turn {turn}  {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+                    + "\n".join(f"- {a.label()}" for a in actions) + f"\n\n```\n{results}\n```\n")
+
+
+def _human(n: int) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+# --------------------------------------------------------------------------- previews and messages
+
+def preview(ws: Workspace, a: Action) -> str:
+    """What the user sees before approving an action."""
+    try:
+        if a.kind == "WRITE":
+            full = ws.resolve(a.path)
+            content = a.body + ("\n" if a.body and not a.body.endswith("\n") else "")
+            if full.exists():
+                try:
+                    old, _, _ = read_text_file(full)
+                    return f"OVERWRITE {ws.rel(full)}\n\n" + (_diff(old, content, ws.rel(full), 400) or "(no changes)")
+                except ActionError:
+                    return f"OVERWRITE binary file {ws.rel(full)}"
+            return f"CREATE {ws.rel(full)}\n\n{content}"
+        if a.kind == "EDIT":
+            full = ws.resolve(a.path, must_exist=True)
+            text, _, _ = read_text_file(full)
+            new, count = apply_edits(text, a.edits, _truthy(a.attrs.get("all", "false")))
+            return f"EDIT {ws.rel(full)}: {count} replacement(s)\n\n{_diff(text, new, ws.rel(full), 400)}"
+        if a.kind in ("PS", "PY"):
+            lang = "PowerShell" if a.kind == "PS" else "Python"
+            t = a.attrs.get("timeout", "default")
+            return f"RUN {lang} in the workspace (timeout {t})\n\n{a.body}"
+        if a.kind == "DELETE":
+            return f"DELETE {a.path}  (moved to .sidecar/trash; undo-able)"
+        if a.kind == "ATTACH":
+            return f"ATTACH {a.path}: Explorer will open with the file selected, for you to upload to the chat"
+        return f"{a.kind} (read-only)\n\n" + "\n".join(f"{k} = {v}" for k, v in a.attrs.items())
+    except ActionError as e:
+        return f"{a.kind} {a.path or ''}\n\nWILL FAIL: {e}"
+
+
+def parse_error_message(e: Exception) -> str:
+    return (f"{MARKER} RESULTS (nothing ran)\n\nSidecar could not read your action block: {e}\n"
+            "Fix it and send the whole block again. Format reminder: a line @@ACTIONS, then actions, then a "
+            "line @@DONE; WRITE/EDIT/PS/PY end with a line @@END; EDIT uses @@OLD / @@NEW sections.")
+
+
+def rejection_message(feedback: str) -> str:
+    fb = feedback.strip() or "(no reason given)"
+    return (f"{MARKER} RESULTS (nothing ran)\n\nThe user REJECTED this action block, so nothing was "
+            f"run or changed.\nUser's feedback: {fb}\nAdjust your plan and send a new block.")
+
+
+def undo_message(turn, restored, removed) -> str:
+    return (f"{MARKER} NOTE: the user undid turn {turn}. Restored: {', '.join(restored) or 'nothing'}. "
+            f"Removed (created in that turn): {', '.join(removed) or 'nothing'}. "
+            "Re-read any file before editing it.")
+
+
+# --------------------------------------------------------------------------- session prompt / context
+
+def find_soffice():
+    p = shutil.which("soffice")
+    if p:
+        return p
+    for base in (os.environ.get("ProgramFiles", r"C:\Program Files"),
+                 os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")):
+        c = Path(base) / "LibreOffice" / "program" / "soffice.exe"
+        if c.exists():
+            return str(c)
+    return None
+
+
+def list_skills() -> list[str]:
+    if not SKILLS_DIR.is_dir():
+        return []
+    return sorted(d.name.lower() for d in SKILLS_DIR.iterdir() if (d / "SKILL.md").is_file())
+
+
+def skills_summary() -> str:
+    lines = []
+    for name in list_skills():
+        text = (SKILLS_DIR / name / "SKILL.md").read_text("utf-8", "replace")
+        m = re.search(r"^description:\s*(.+)$", text, re.M)
+        desc = (m.group(1).strip().strip('"') if m else "")[:220]
+        lines.append(f"- {name}: {desc}")
+    if not lines:
+        return "- (no skills installed; work from the tips above)"
+    return "\n".join(lines)
+
+
+def detect_environment(settings: Settings | None = None) -> str:
+    s = settings or Settings()
+    libs = [("docx", "python-docx"), ("openpyxl", "openpyxl"), ("pptx", "python-pptx"),
+            ("pdfplumber", "pdfplumber"), ("pypdf", "pypdf"), ("fitz", "PyMuPDF (fitz)"),
+            ("pandas", "pandas"), ("PIL", "Pillow"), ("reportlab", "reportlab"),
+            ("matplotlib", "matplotlib"), ("pdf2image", "pdf2image")]
+    have = [n for m, n in libs if importlib.util.find_spec(m)]
+    missing = [n for m, n in libs if not importlib.util.find_spec(m)]
+    ps_ver = "unknown"
+    try:
+        code, out, _, _, _ = run_process([s.powershell, "-NoProfile", "-NonInteractive", "-Command",
+                                          "$PSVersionTable.PSVersion.ToString()"], Path.cwd(), 15)
+        ps_ver = out.strip() or ps_ver
+    except OSError:
+        pass
+    tools = {"LibreOffice (soffice)": find_soffice(), "pandoc": shutil.which("pandoc"),
+             "pdftoppm (Poppler)": shutil.which("pdftoppm"), "tesseract (OCR)": shutil.which("tesseract"),
+             "git": shutil.which("git"), "Node.js": shutil.which("node")}
+    return "\n".join([
+        f"- OS: Windows {platform.release()} (build {platform.version()}). No Linux tools, no WSL.",
+        f"- PowerShell {ps_ver} ({s.powershell}.exe)",
+        f"- Python {platform.python_version()} at {python_exe()}",
+        f"- Python libraries installed: {', '.join(have) or 'none'}",
+        f"- Not installed: {', '.join(missing) or 'none'}",
+        "- Other tools: " + "; ".join(f"{k}: {v if v else 'not found'}" for k, v in tools.items()),
+    ])
+
+
+def workspace_map(ws: Workspace, depth=2) -> str:
+    _, out = Runner(ws).do_list(Action("LIST", {"path": ".", "depth": str(depth)}), None)
+    return truncate(out, 6000)
+
+
+def build_instructions(template_path: Path) -> tuple[str, str]:
+    """The part of the session prompt that doesn't depend on the workspace or the machine: it can be
+    saved once as a web AI's agent/project instructions. Returns (text, version). The version is a
+    hash of the text, so it changes whenever the template or the installed skills do."""
+    t = template_path.read_text("utf-8").replace("{{SKILLS}}", skills_summary())
+    version = "v" + hashlib.sha1(t.encode("utf-8")).hexdigest()[:6]
+    return t.replace("{{VERSION}}", version).rstrip() + "\n", version
+
+
+def build_session_header(ws: Workspace, version: str, settings: Settings | None = None) -> str:
+    """What changes per chat: pasted at the start of each chat, before the task."""
+    return "\n".join([
+        f"{MARKER} SESSION (instructions version {version})",
+        f"Workspace folder: {ws.root}",
+        "",
+        "## This computer",
+        detect_environment(settings),
+        "",
+        "## Workspace: top levels",
+        workspace_map(ws),
+        "",
+        "If the user gave you a task together with this message, start on it. "
+        'Otherwise reply "Ready." and wait for the task.',
+    ])
+
+
+def build_session_prompt(ws: Workspace, template_path: Path, settings: Settings | None = None) -> str:
+    """Instructions and session header in one message, for a chat with no saved instructions."""
+    text, version = build_instructions(template_path)
+    return text + "\n" + build_session_header(ws, version, settings)
+
+
+def build_context(ws: Workspace, files, max_lines=3000) -> str:
+    parts = [f"{MARKER} CONTEXT: files from the workspace, shared by the user (line numbers are not part "
+             "of the files; paths are relative to the workspace)."]
+    for f in files:
+        full = Path(f).resolve()
+        rel = ws.rel(full)
+        try:
+            lines, desc = extract_lines(full)
+            shown = lines[:max_lines]
+            body = "\n".join(f"{n:>6}\t{l[:2000]}" for n, l in enumerate(shown, 1))
+            more = f"\n... {len(lines) - max_lines} more lines (READ with offset={max_lines + 1})" \
+                if len(lines) > max_lines else ""
+            parts.append(f"=== FILE: {rel}  [{desc}; {len(lines)} lines] ===\n{body}{more}")
+        except (ActionError, OSError) as e:
+            parts.append(f"=== FILE: {rel} ===\n(could not extract text: {e})")
+    return "\n\n".join(parts) + "\n\n### END CONTEXT"

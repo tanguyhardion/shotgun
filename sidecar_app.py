@@ -1,0 +1,576 @@
+"""Sidecar: run a web AI's action blocks on your local files, Claude Code style.
+
+Flow: copy the session prompt into the AI chat -> copy the AI's @@ACTIONS block ->
+Sidecar shows it, you approve, it runs -> results land on your clipboard -> paste
+them back into the chat. Run with:  python sidecar_app.py
+
+The window is HTML/CSS/JS (ui/) shown by pywebview. This file is the bridge: the
+`Api` methods are callable from JavaScript, and Python pushes events to the page
+through `Bridge.emit`. Without pywebview, the Tkinter window (sidecar_app_tk.py) runs.
+"""
+from __future__ import annotations
+
+import ctypes
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from ctypes import wintypes
+from pathlib import Path
+
+import sidecar_core as core
+
+HERE = Path(__file__).resolve().parent
+UI = HERE / "ui" / "index.html"
+TEMPLATE = HERE / "prompt_template.md"
+CONFIG = Path.home() / ".sidecar_app.json"
+MODES = ["Ask every turn", "Auto-run read-only turns", "Auto-run everything"]   # stored in the config
+CHANGE_KINDS = {"WRITE", "EDIT", "ATTACH"}      # everything else that isn't read-only runs code or deletes
+BG = {"dark": "#141413", "light": "#F7F7F4"}    # window background before the page paints
+
+
+def _hash(s: str) -> str:
+    return hashlib.sha1(s.encode("utf-8", "replace")).hexdigest()
+
+
+def system_theme() -> str:
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            return "light" if winreg.QueryValueEx(k, "AppsUseLightTheme")[0] else "dark"
+    except OSError:
+        return "dark"
+
+
+# --------------------------------------------------------------------------- Win32 clipboard (ctypes)
+
+class Clipboard:
+    """Unicode text on the Windows clipboard, with no GUI toolkit involved."""
+    CF_UNICODETEXT = 13
+    GMEM_MOVEABLE = 0x0002
+
+    def __init__(self):
+        u, k = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+        u.OpenClipboard.argtypes = [wintypes.HWND]
+        u.GetClipboardData.argtypes = [wintypes.UINT]
+        u.GetClipboardData.restype = wintypes.HANDLE
+        u.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+        u.SetClipboardData.restype = wintypes.HANDLE
+        u.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+        u.GetClipboardSequenceNumber.restype = wintypes.DWORD
+        k.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+        k.GlobalAlloc.restype = wintypes.HGLOBAL
+        k.GlobalLock.argtypes = [wintypes.HGLOBAL]
+        k.GlobalLock.restype = ctypes.c_void_p
+        k.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+        k.GlobalFree.argtypes = [wintypes.HGLOBAL]
+        self.u, self.k = u, k
+        self.lock = threading.Lock()
+
+    def seq(self) -> int:
+        return self.u.GetClipboardSequenceNumber()
+
+    def _open(self) -> bool:
+        for _ in range(10):             # another app may hold it for a moment
+            if self.u.OpenClipboard(None):
+                return True
+            time.sleep(0.03)
+        return False
+
+    def get(self) -> str | None:
+        with self.lock:
+            if not self.u.IsClipboardFormatAvailable(self.CF_UNICODETEXT) or not self._open():
+                return None
+            try:
+                h = self.u.GetClipboardData(self.CF_UNICODETEXT)
+                if not h:
+                    return None
+                p = self.k.GlobalLock(h)
+                if not p:
+                    return None
+                try:
+                    return ctypes.wstring_at(p).replace("\r\n", "\n")
+                finally:
+                    self.k.GlobalUnlock(h)
+            finally:
+                self.u.CloseClipboard()
+
+    def set(self, text: str) -> bool:
+        data = text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-16-le") + b"\0\0"
+        with self.lock:
+            h = self.k.GlobalAlloc(self.GMEM_MOVEABLE, len(data))
+            if not h:
+                return False
+            p = self.k.GlobalLock(h)
+            ctypes.memmove(p, data, len(data))
+            self.k.GlobalUnlock(h)
+            if not self._open():
+                self.k.GlobalFree(h)
+                return False
+            try:
+                self.u.EmptyClipboard()
+                if not self.u.SetClipboardData(self.CF_UNICODETEXT, h):
+                    self.k.GlobalFree(h)
+                    return False
+                return True                 # the clipboard owns the memory now
+            finally:
+                self.u.CloseClipboard()
+
+
+# --------------------------------------------------------------------------- previews for the page
+
+def _group(kind: str) -> str:
+    return "read" if kind in core.READ_ONLY else "change" if kind in CHANGE_KINDS else "risky"
+
+
+def describe(ws: core.Workspace, a: core.Action) -> dict:
+    """One action as the page shows it: list row plus the full preview."""
+    text = core.preview(ws, a) or ""
+    head, _, body = text.partition("\n\n")
+    fails = body.startswith("WILL FAIL:")
+    if fails:
+        mode = "fail"
+    elif a.kind in ("PS", "PY"):
+        mode = "code"
+    elif head.startswith(("OVERWRITE", "EDIT")) and body.startswith("---"):
+        mode = "diff"
+    elif head.startswith("CREATE"):
+        mode = "create"
+    else:
+        mode = "info"
+    lines = body.split("\n")
+    stats = ""
+    if mode == "diff":
+        add = sum(1 for l in lines if l.startswith("+") and not l.startswith("+++"))
+        dele = sum(1 for l in lines if l.startswith("-") and not l.startswith("---"))
+        stats = f"+{add} −{dele}"
+    elif mode == "create":
+        stats = f"+{len(body.rstrip(chr(10)).split(chr(10))) if body.strip() else 0}"
+    elif mode == "code":
+        stats = f"{len(a.body.strip().splitlines())} lines"
+    label = a.label()
+    return {"kind": a.kind, "group": _group(a.kind), "target": label[len(a.kind):].strip(),
+            "label": label, "head": head, "body": body, "mode": mode, "stats": stats, "fails": fails,
+            "lang": "powershell" if a.kind == "PS" else "python" if a.kind == "PY" else ""}
+
+
+# --------------------------------------------------------------------------- the bridge
+
+class Api:
+    """Methods JavaScript calls (window.pywebview.api.*). Public attributes are exposed too, so
+    everything that isn't a method for the page is private."""
+
+    def __init__(self):
+        self._cfg = self._load_cfg()
+        self._settings = core.Settings()
+        self._ws: core.Workspace | None = None
+        self._pending: list[core.Action] | None = None
+        self._busy = False
+        self._lock = threading.RLock()
+        self._window = None
+        self._clip = Clipboard()
+        self._last_clip = None
+        self._ready = threading.Event()
+        ws = self._cfg.get("workspace")
+        if ws and Path(ws).is_dir():
+            try:
+                self._ws = core.Workspace(ws)
+            except OSError:
+                pass
+
+    # ---- plumbing
+    def _emit(self, event: str, data=None):
+        if self._window is not None and self._ready.is_set():
+            payload = json.dumps({"event": event, "data": data})
+            try:
+                self._window.evaluate_js(f"window.sidecar && window.sidecar.receive({payload})")
+            except Exception:
+                pass
+
+    def _status(self, msg: str, kind: str = "idle"):
+        self._emit("status", {"msg": msg, "kind": kind})
+
+    def _load_cfg(self) -> dict:
+        try:
+            return json.loads(CONFIG.read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def _save_cfg(self):
+        self._cfg["workspace"] = str(self._ws.root) if self._ws else None
+        try:
+            CONFIG.write_text(json.dumps(self._cfg, indent=2), "utf-8")
+        except OSError:
+            pass
+
+    def _theme(self) -> str:
+        t = self._cfg.get("theme", "system")
+        return t if t in ("dark", "light") else system_theme()
+
+    def _ws_info(self):
+        if not self._ws:
+            return None
+        root = self._ws.root
+        return {"path": str(root), "name": root.name or str(root), "parent": str(root.parent)}
+
+    def _copy(self, text: str, title: str, kind: str = "note", ok: bool = True, turn=None):
+        """Put Sidecar output on the clipboard and show it in the results view."""
+        self._clip.set(text)
+        self._last_clip = _hash(text)
+        self._emit("output", {"title": title, "kind": kind, "ok": ok, "turn": turn, "text": text,
+                              "time": time.strftime("%H:%M")})
+
+    def _attention(self):
+        w = self._window
+        if not w:
+            return
+        try:
+            w.restore()
+            w.on_top = True
+            threading.Timer(0.4, lambda: setattr(w, "on_top", False)).start()
+        except Exception:
+            pass
+        try:
+            import winsound
+            winsound.MessageBeep()
+        except Exception:
+            pass
+
+    def _need_ws(self) -> bool:
+        if not self._ws:
+            self._status("Choose a workspace folder first.", "error")
+            self._emit("need_workspace")
+            return False
+        return True
+
+    # ---- page lifecycle
+    def init(self):
+        self._ready.set()
+        mode = self._cfg.get("mode", MODES[0])
+        return {"workspace": self._ws_info(), "mode": MODES.index(mode) if mode in MODES else 0,
+                "watch": self._cfg.get("watch", True), "agent": self._cfg.get("agent", False),
+                "theme": self._theme(),
+                "themePref": self._cfg.get("theme", "system")}
+
+    # ---- settings
+    def set_mode(self, i: int):
+        self._cfg["mode"] = MODES[max(0, min(int(i), 2))]
+        self._save_cfg()
+
+    def set_watch(self, on: bool):
+        self._cfg["watch"] = bool(on)
+        self._save_cfg()
+        if on:   # don't pick up whatever was copied while not watching
+            self._last_clip = _hash(self._clip.get() or "")
+
+    def set_theme(self, theme: str):
+        self._cfg["theme"] = theme
+        self._save_cfg()
+        titlebar(self._window, self._theme())
+        return self._theme()
+
+    # ---- workspace
+    def choose_workspace(self):
+        import webview
+        start = str(self._ws.root) if self._ws else str(Path.home())
+        res = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=start)
+        if not res:
+            return None
+        try:
+            self._ws = core.Workspace(res[0])
+        except OSError as e:
+            self._status(f"Can't use that folder: {e}", "error")
+            return None
+        self._save_cfg()
+        nxt = "copy the session" if self._cfg.get("agent") else "copy the session prompt"
+        self._status(f"Workspace set. Next: {nxt} and paste it into a new AI chat.", "ready")
+        return self._ws_info()
+
+    def open_workspace(self):
+        if self._ws:
+            os.startfile(self._ws.root)
+
+    # ---- clipboard / blocks
+    def read_clipboard(self):
+        self._check_clipboard(force=True)
+
+    def _check_clipboard(self, force=False):
+        if self._busy:
+            return
+        text = self._clip.get()
+        if text is None:
+            if force:
+                self._status("The clipboard has no text.", "idle")
+            return
+        h = _hash(text)
+        if h == self._last_clip and not force:
+            return
+        self._last_clip = h
+        if text.lstrip().startswith(core.MARKER) or "@@ACTIONS" not in text.upper():
+            if force:
+                self._status("No @@ACTIONS block on the clipboard.", "idle")
+            return
+        self._load_block(text)
+
+    def load_text(self, text: str):
+        if text and text.strip():
+            self._load_block(text)
+
+    def _load_block(self, text: str):
+        if not self._need_ws():
+            return
+        try:
+            actions = core.parse(text)
+        except core.ParseError as e:
+            self._copy(core.parse_error_message(e), "The block was malformed", "error", ok=False)
+            self._status("The block was malformed: a message for the AI is on the clipboard. Paste it into the chat.",
+                         "error")
+            self._attention()
+            return
+        if actions is None:
+            self._status("No actions found in that text.", "idle")
+            return
+        with self._lock:
+            self._pending = actions
+        items = [describe(self._ws, a) for a in actions]
+        self._emit("pending", {"actions": items, "turn": self._peek_turn()})
+        mode = self._cfg.get("mode", MODES[0])
+        read_only = all(a.kind in core.READ_ONLY for a in actions)
+        if mode == MODES[2] or (mode == MODES[1] and read_only):
+            self.run()
+        else:
+            n = len(actions)
+            self._status(f"{n} action{'s' if n != 1 else ''} to review. Run with Ctrl+Enter, or reject.", "ready")
+            self._attention()
+
+    def _peek_turn(self):
+        try:
+            return json.loads((self._ws.meta / "state.json").read_text("utf-8")).get("turn", 0) + 1
+        except FileNotFoundError:
+            return 1
+        except (OSError, ValueError, AttributeError):
+            return None
+
+    # ---- turns
+    def run(self):
+        with self._lock:
+            if not self._pending or self._busy or not self._need_ws():
+                return False
+            actions, self._pending = self._pending, None
+            self._busy = True
+        turn = self._ws.next_turn()
+        self._emit("running", {"turn": turn})
+        self._status("Running…", "busy")
+        runner = core.Runner(self._ws, self._settings,
+                             attach_cb=lambda p: subprocess.Popen(["explorer", "/select,", str(p)]))
+
+        def progress(msg):
+            m = re.match(r"Running (\d+)/(\d+)", msg)
+            self._emit("progress", {"i": int(m.group(1)) - 1 if m else None, "msg": msg})
+            self._status(msg, "busy")
+
+        def work():
+            try:
+                text, _rec, ok = runner.run_turn(actions, turn, progress=progress)
+            except Exception as e:      # last-resort guard so the UI never stays busy
+                text, ok = core.MARKER + f" RESULTS (Sidecar crashed: {type(e).__name__}: {e})", False
+            with self._lock:
+                self._busy = False
+            self._copy(text, f"Turn {turn}", "turn", ok=ok, turn=turn)
+            self._status(("Done" if ok else "Done, with a failure") +
+                         ": results are on the clipboard. Paste them into the AI chat.", "ok" if ok else "error")
+            self._attention()
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def reject(self, feedback: str):
+        with self._lock:
+            if not self._pending or self._busy:
+                return
+            self._pending = None
+        self._copy(core.rejection_message(feedback or ""), "Rejected", "reject")
+        self._status("Rejected: the note for the AI is on the clipboard.", "ok")
+
+    def discard(self):
+        with self._lock:
+            if not self._busy:
+                self._pending = None
+
+    def undo(self):
+        if not self._need_ws() or self._busy:
+            return None
+        res = core.undo_last(self._ws)
+        if not res:
+            self._status("Nothing to undo.", "idle")
+            return False
+        turn, restored, removed = res
+        self._copy(core.undo_message(turn, restored, removed), f"Undid turn {turn}", "undo")
+        self._status(f"Undid turn {turn}. A note for the AI is on the clipboard (paste it so it knows).", "ok")
+        return True
+
+    # ---- context helpers
+    def copy_prompt(self):
+        """Instructions + session header in one message, for a plain chat."""
+        if not self._need_ws():
+            return
+        self._status("Building the session prompt…", "busy")
+        self._copy(core.build_session_prompt(self._ws, TEMPLATE, self._settings), "Session prompt", "prompt")
+        self._status("Session prompt copied. Paste it into a new AI chat, then add your task.", "ok")
+
+    def copy_instructions(self):
+        """The fixed part, to save once as the web AI's agent/project instructions."""
+        text, version = core.build_instructions(TEMPLATE)
+        self._cfg["agent_version"] = version
+        self._save_cfg()
+        self._copy(text, f"Agent instructions {version}", "prompt")
+        self._status("Agent instructions copied. Paste them into your AI agent's instructions and save it.", "ok")
+        return version
+
+    def copy_session(self):
+        """The per-chat part, for a chat with an agent that already has the instructions."""
+        if not self._need_ws():
+            return
+        self._status("Building the session message…", "busy")
+        _, version = core.build_instructions(TEMPLATE)
+        self._copy(core.build_session_header(self._ws, version, self._settings), "Session", "prompt")
+        if self._cfg.get("agent_version") != version:
+            self._status("Session copied, but your agent's instructions are out of date (Sidecar's prompt or "
+                         "skills changed): copy the agent instructions again and update the agent.", "error")
+        else:
+            self._status("Session copied. Start a new chat with your agent, paste it, then add your task.", "ok")
+        return version
+
+    def set_agent(self, on: bool):
+        self._cfg["agent"] = bool(on)
+        self._save_cfg()
+
+    def copy_map(self):
+        if self._need_ws():
+            self._copy(f"{core.MARKER} CONTEXT: workspace map\n{core.workspace_map(self._ws, depth=3)}",
+                       "Workspace map", "context")
+            self._status("Workspace map copied.", "ok")
+
+    def copy_text(self, text: str):
+        """Copy again: only Sidecar's own output, which starts with the marker."""
+        if text and text.lstrip().startswith(core.MARKER):
+            self._clip.set(text)
+            self._last_clip = _hash(text)
+            self._status("Copied again.", "ok")
+
+    def pick_files(self):
+        """Step 1 of sharing: pick files, and say which are outside the workspace."""
+        if not self._need_ws():
+            return None
+        import webview
+        res = self._window.create_file_dialog(webview.FileDialog.OPEN, directory=str(self._ws.root),
+                                              allow_multiple=True)
+        if not res:
+            return None
+        out = []
+        for f in res:
+            p = Path(f).resolve()
+            inside = self._ws.root in p.parents
+            out.append({"path": str(p), "name": p.name, "inside": inside,
+                        "exists": (not inside) and (self._ws.root / p.name).exists()})
+        return out
+
+    def share_files(self, files: list):
+        """Step 2: files inside are used as they are; outside ones listed here are copied in first."""
+        if not self._need_ws():
+            return
+        use = []
+        for f in files:
+            p = Path(f).resolve()
+            if self._ws.root in p.parents:
+                use.append(p)
+            elif p.is_file():
+                dest = self._ws.root / p.name
+                shutil.copy2(p, dest)
+                use.append(dest)
+        if use:
+            n = len(use)
+            self._copy(core.build_context(self._ws, use), f"Context for {n} file{'s' if n != 1 else ''}", "context")
+            self._status(f"Context for {n} file(s) copied. Paste it into the chat "
+                         "(or attach the files there directly).", "ok")
+
+    # ---- clipboard watcher (runs in its own thread)
+    def _watch(self):
+        self._last_clip = _hash(self._clip.get() or "")   # don't act on whatever was copied before
+        seq = self._clip.seq()
+        while True:
+            time.sleep(0.5)
+            try:
+                now = self._clip.seq()
+                if now != seq and self._cfg.get("watch", True) and self._ready.is_set():
+                    seq = now
+                    self._check_clipboard()
+                elif now != seq:
+                    seq = now
+            except Exception:
+                pass
+
+
+def titlebar(window, theme: str):
+    """Match the Windows title bar to the theme (Windows 10 20H1+ / 11; ignored elsewhere)."""
+    try:
+        hwnd = window.native.Handle.ToInt64()
+        dark = ctypes.c_int(1 if theme == "dark" else 0)
+        dwm = ctypes.windll.dwmapi
+        dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), 20, ctypes.byref(dark), ctypes.sizeof(dark))
+        r, g, b = (int(BG[theme][i:i + 2], 16) for i in (1, 3, 5))
+        color = ctypes.c_int(b << 16 | g << 8 | r)
+        dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), 35, ctypes.byref(color), ctypes.sizeof(color))
+    except Exception:
+        pass
+
+
+def window_geometry(want_w=1240, want_h=760, margin=24):
+    """Size and position (logical pixels, as pywebview takes them) that fit the primary
+    screen's work area, i.e. without the taskbar, centered in it."""
+    try:
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)   # what pywebview sets; real pixels below
+        except OSError:
+            pass
+        rect = wintypes.RECT()
+        ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0)   # SPI_GETWORKAREA
+        scale = ctypes.windll.shcore.GetScaleFactorForDevice(0) / 100 or 1
+        left, top = rect.left / scale, rect.top / scale
+        avail_w, avail_h = (rect.right - rect.left) / scale, (rect.bottom - rect.top) / scale
+        chrome = 32      # title bar and borders, which pywebview may add on top of the height
+        w = int(min(want_w, avail_w - 2 * margin))
+        h = int(min(want_h, avail_h - 2 * margin - chrome))
+        return w, h, int(left + (avail_w - w) / 2), int(top + (avail_h - h - chrome) / 2)
+    except Exception:
+        return want_w, want_h, None, None
+
+
+def main():
+    try:
+        import webview
+    except ImportError:
+        print("pywebview is not installed (python -m pip install pywebview): using the basic Tkinter window.")
+        import sidecar_app_tk
+        sidecar_app_tk.main()
+        return
+    api = Api()
+    theme = api._theme()
+    w, h, x, y = window_geometry()
+    window = webview.create_window("Sidecar", str(UI), js_api=api, width=w, height=h, x=x, y=y,
+                                   min_size=(min(960, w), min(600, h)),
+                                   background_color=BG[theme], text_select=True)
+    api._window = window
+    window.events.shown += lambda: titlebar(window, api._theme())
+    threading.Thread(target=api._watch, daemon=True).start()
+    webview.start(gui="edgechromium", debug="--debug" in sys.argv, private_mode=False,
+                  storage_path=str(Path.home() / ".sidecar_webview"))
+
+
+if __name__ == "__main__":
+    main()

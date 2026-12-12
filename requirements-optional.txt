@@ -1,0 +1,14 @@
+# Sidecar itself needs only Python's standard library.
+# These let the AI's scripts (and Sidecar's READ) handle Office files and PDFs:
+python-docx
+openpyxl
+python-pptx
+pdfplumber
+pypdf
+pymupdf
+pandas
+pillow
+reportlab
+# The skills' validate.py and some helper scripts also use these:
+lxml
+defusedxml

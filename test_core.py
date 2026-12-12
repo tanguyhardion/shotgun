@@ -1,0 +1,217 @@
+"""Tests for sidecar_core. Run: python -m unittest test_core -v"""
+import shutil
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+import sidecar_core as core
+
+
+def block(*lines):
+    return "\n".join(["Some prose from the AI.", "````text", "@@ACTIONS", *lines, "@@DONE", "````"])
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.ws = core.Workspace(self.dir)
+        self.runner = core.Runner(self.ws, core.Settings(default_timeout=60))
+        self.turn = 0
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def run_block(self, *lines):
+        self.turn += 1
+        text, rec, ok = self.runner.run_turn(core.parse(block(*lines)), self.turn)
+        return text, ok
+
+
+class ParseTests(unittest.TestCase):
+    def test_no_block(self):
+        self.assertIsNone(core.parse("just chatting"))
+
+    def test_actions_and_attrs(self):
+        acts = core.parse(block('@@READ path="My Docs/a b.txt" offset=5', "@@GLOB pattern=**/*.py",
+                                "@@PY timeout=30", "print(1)", "@@END"))
+        self.assertEqual([a.kind for a in acts], ["READ", "GLOB", "PY"])
+        self.assertEqual(acts[0].path, "My Docs/a b.txt")
+        self.assertEqual(acts[0].attrs["offset"], "5")
+        self.assertEqual(acts[2].body, "print(1)")
+
+    def test_done_inside_body_is_content(self):
+        acts = core.parse(block('@@WRITE path="x.md"', "  @@DONE is mentioned here", "@@END"))
+        self.assertIn("@@DONE", acts[0].body)
+
+    def test_edit_pairs(self):
+        acts = core.parse(block('@@EDIT path="a.txt"', "@@OLD", "a", "@@NEW", "b", "@@OLD", "c", "@@NEW", "", "@@END"))
+        self.assertEqual(acts[0].edits, [("a", "b"), ("c", "")])
+
+    def test_errors(self):
+        for bad in (["@@READ"], ["@@FOO x=1"], ["hello"], ['@@WRITE path="a"', "no end"],
+                    ['@@EDIT path="a"', "@@NEW", "x", "@@END"]):
+            with self.assertRaises(core.ParseError, msg=bad):
+                core.parse(block(*bad))
+        with self.assertRaises(core.ParseError):
+            core.parse("@@ACTIONS\n@@READ path=a")      # cut off
+
+
+class FileTests(Base):
+    def test_write_read_edit(self):
+        text, ok = self.run_block('@@WRITE path="src/app.py"', "def f():", "    return 1", "@@END",
+                                  '@@READ path="src/app.py"')
+        self.assertTrue(ok, text)
+        self.assertIn("     2\t    return 1", text)
+        text, ok = self.run_block('@@EDIT path="src/app.py"', "@@OLD", "    return 1", "@@NEW", "    return 2", "@@END")
+        self.assertTrue(ok, text)
+        self.assertEqual((self.dir / "src/app.py").read_text(), "def f():\n    return 2\n")
+        self.assertIn("+    return 2", text)
+
+    def test_edit_keeps_crlf_and_reports_problems(self):
+        (self.dir / "w.txt").write_bytes(b"one\r\ntwo\r\ntwo\r\n")
+        text, ok = self.run_block('@@EDIT path="w.txt"', "@@OLD", "one", "@@NEW", "ONE", "@@END")
+        self.assertTrue(ok, text)
+        self.assertEqual((self.dir / "w.txt").read_bytes(), b"ONE\r\ntwo\r\ntwo\r\n")
+        text, ok = self.run_block('@@EDIT path="w.txt"', "@@OLD", "two", "@@NEW", "2", "@@END")
+        self.assertFalse(ok)
+        self.assertIn("appears 2 times", text)
+        text, ok = self.run_block('@@EDIT path="w.txt"', "@@OLD", "  ONE", "@@NEW", "x", "@@END")
+        self.assertIn("different indentation", text)
+
+    def test_failure_skips_rest(self):
+        text, ok = self.run_block('@@READ path="missing.txt"', '@@WRITE path="b.txt"', "x", "@@END")
+        self.assertFalse(ok)
+        self.assertIn("SKIPPED", text)
+        self.assertFalse((self.dir / "b.txt").exists())
+
+    def test_path_guard(self):
+        for p in ("../evil.txt", "C:/Windows/x.txt", ".sidecar/state.json"):
+            text, ok = self.run_block(f'@@WRITE path="{p}"', "x", "@@END")
+            self.assertFalse(ok, p)
+
+    def test_office_write_refused(self):
+        text, ok = self.run_block('@@WRITE path="a.docx"', "x", "@@END")
+        self.assertIn("use PY", text) if False else self.assertIn("with PY", text)
+
+    def test_list_glob_grep(self):
+        (self.dir / "d").mkdir()
+        (self.dir / "d/n.md").write_text("hello World\n")
+        text, ok = self.run_block("@@LIST", '@@GLOB pattern="**/*.md"', '@@GREP pattern="world" i=true')
+        self.assertTrue(ok, text)
+        self.assertIn("n.md", text)
+        self.assertIn("d/n.md:1: hello World", text)
+
+    def test_docx_and_pptx_fallback_read(self):
+        with zipfile.ZipFile(self.dir / "r.docx", "w") as z:
+            z.writestr("word/document.xml", "<w:document><w:body><w:p><w:r><w:t>Hello</w:t></w:r>"
+                       "<w:r><w:t xml:space=\"preserve\"> &amp; bye</w:t></w:r></w:p></w:body></w:document>")
+        with zipfile.ZipFile(self.dir / "s.pptx", "w") as z:
+            z.writestr("ppt/slides/slide2.xml", "<p:sld><a:p><a:r><a:t>Second</a:t></a:r></a:p></p:sld>")
+            z.writestr("ppt/slides/slide10.xml", "<p:sld><a:p><a:r><a:t>Tenth</a:t></a:r></a:p></p:sld>")
+        text, ok = self.run_block('@@READ path="r.docx"', '@@READ path="s.pptx"')
+        self.assertTrue(ok, text)
+        self.assertIn("Hello & bye", text)
+        self.assertLess(text.index("slide 2"), text.index("slide 10"))
+
+
+class ScriptTests(Base):
+    def test_python_change_detection_and_undo(self):
+        (self.dir / "keep.txt").write_text("original")
+        text, ok = self.run_block("@@PY", "from pathlib import Path",
+                                  "Path('keep.txt').write_text('changed')",
+                                  "Path('new.txt').write_text('é')", "print('héllo')", "@@END")
+        self.assertTrue(ok, text)
+        self.assertIn("héllo", text)
+        self.assertIn("created: new.txt", text)
+        self.assertIn("modified: keep.txt", text)
+        turn, restored, removed = core.undo_last(self.ws)
+        self.assertEqual((self.dir / "keep.txt").read_text(), "original")
+        self.assertFalse((self.dir / "new.txt").exists())
+        self.assertIn("new.txt", removed)
+
+    def test_python_error_and_timeout(self):
+        text, ok = self.run_block("@@PY", "raise ValueError('boom')", "@@END")
+        self.assertFalse(ok)
+        self.assertIn("ValueError: boom", text)
+        text, ok = self.run_block("@@PY timeout=2", "import time; time.sleep(30)", "@@END")
+        self.assertFalse(ok)
+        self.assertIn("KILLED", text)
+
+    def test_powershell(self):
+        text, ok = self.run_block("@@PS", "Set-Content -Path ps.txt -Value 'ünï'", "Get-Content ps.txt",
+                                  "Write-Output (Get-Location).Path", "@@END")
+        self.assertTrue(ok, text)
+        self.assertIn("ünï", text)
+        self.assertIn(str(self.dir), text)
+        text, ok = self.run_block("@@PS", "Get-Item does-not-exist.txt", "@@END")
+        self.assertFalse(ok, text)
+        self.assertIn("does-not-exist", text)
+        self.assertNotIn("CLIXML", text)
+
+    def test_delete_and_undo(self):
+        (self.dir / "x.txt").write_text("data")
+        text, ok = self.run_block('@@DELETE path="x.txt"')
+        self.assertTrue(ok, text)
+        self.assertFalse((self.dir / "x.txt").exists())
+        core.undo_last(self.ws)
+        self.assertEqual((self.dir / "x.txt").read_text(), "data")
+
+
+class SkillAndPromptTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.old = core.SKILLS_DIR
+        core.SKILLS_DIR = self.dir.parent / (self.dir.name + "_skills")
+        (core.SKILLS_DIR / "docx" / "scripts").mkdir(parents=True)
+        (core.SKILLS_DIR / "docx" / "SKILL.md").write_text("---\nname: docx\ndescription: Word files\n---\nUse pandoc.")
+        (core.SKILLS_DIR / "docx" / "scripts" / "x.py").write_text("")
+
+    def tearDown(self):
+        shutil.rmtree(core.SKILLS_DIR, ignore_errors=True)
+        core.SKILLS_DIR = self.old
+        super().tearDown()
+
+    def test_skill(self):
+        text, ok = self.run_block('@@SKILL name="docx"')
+        self.assertTrue(ok, text)
+        self.assertIn("Use pandoc.", text)
+        self.assertIn("scripts/x.py", text)
+        text, ok = self.run_block('@@SKILL name="nope"')
+        self.assertFalse(ok)
+        text, ok = self.run_block('@@SKILL name="docx" file="../../etc"')
+        self.assertFalse(ok)
+
+    def test_prompt(self):
+        p = core.build_session_prompt(self.ws, Path(__file__).parent / "prompt_template.md")
+        self.assertTrue(p.startswith(core.MARKER))
+        self.assertNotIn("{{", p)
+        self.assertIn("- docx: Word files", p)
+        self.assertIn("PowerShell 5", p)
+        self.assertIn(f"Workspace folder: {self.ws.root}", p)
+
+    def test_instructions_and_session(self):
+        tpl = Path(__file__).parent / "prompt_template.md"
+        text, version = core.build_instructions(tpl)
+        self.assertTrue(text.startswith(core.MARKER))
+        self.assertNotIn("{{", text)
+        self.assertIn(version, text)
+        self.assertIn("- docx: Word files", text)
+        # nothing about this workspace or machine: it's saved once and reused everywhere
+        self.assertNotIn(str(self.ws.root), text)
+        self.assertNotIn("PowerShell 5", text)
+        self.assertEqual(core.build_instructions(tpl)[1], version)      # stable
+        h = core.build_session_header(self.ws, version)
+        self.assertTrue(h.startswith(f"{core.MARKER} SESSION"))
+        self.assertIn(version, h.splitlines()[0])
+        self.assertIn(f"Workspace folder: {self.ws.root}", h)
+        self.assertIn("PowerShell 5", h)
+        self.assertNotIn("@@ACTIONS", h)
+        # the version follows the template
+        alt = core.SKILLS_DIR / "tpl.md"
+        alt.write_text(tpl.read_text("utf-8") + "\nOne more rule.\n", "utf-8")
+        self.assertNotEqual(core.build_instructions(alt)[1], version)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,40 @@
+"""Tests for the window's bridge code that doesn't need a window (stdlib only)."""
+import tempfile
+import unittest
+from pathlib import Path
+
+import sidecar_core as core
+import sidecar_app as app
+
+
+class DescribeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "a.txt").write_text("one\ntwo\n", "utf-8")
+        self.ws = core.Workspace(self.root)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def one(self, block):
+        return app.describe(self.ws, core.parse("@@ACTIONS\n" + block + "\n@@DONE")[0])
+
+    def test_modes_and_groups(self):
+        d = self.one('@@EDIT path="a.txt"\n@@OLD\ntwo\n@@NEW\nTWO\n@@END')
+        self.assertEqual((d["mode"], d["group"], d["stats"]), ("diff", "change", "+1 −1"))
+        d = self.one('@@WRITE path="new.md"\nx\ny\n@@END')
+        self.assertEqual((d["mode"], d["stats"]), ("create", "+2"))
+        d = self.one('@@PY\nprint(1)\n@@END')
+        self.assertEqual((d["mode"], d["group"], d["lang"]), ("code", "risky", "python"))
+        d = self.one('@@READ path="a.txt"')
+        self.assertEqual((d["mode"], d["group"], d["target"]), ("info", "read", "a.txt"))
+
+    def test_will_fail(self):
+        d = self.one('@@EDIT path="missing.txt"\n@@OLD\na\n@@NEW\nb\n@@END')
+        self.assertTrue(d["fails"])
+        self.assertEqual(d["mode"], "fail")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sidecar</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="booting">
+
+<!-- Inline SVG icon sprite (24px grid, 1.6 stroke) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.2l2 2h8.8A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-files" viewBox="0 0 24 24"><path d="M14 3.5H8a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8.5z"/><path d="M14 3.5v5h5"/><path d="M9.5 13h6M9.5 16.5h4"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="M5 5h5M5 12h4M5 19h4M9 5v14M13 12h6M13 19h6M13 5h6"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4.5 9.5 9 5"/><path d="M4.5 9.5H15a4.5 4.5 0 0 1 0 9h-3"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><rect x="6" y="4.5" width="12" height="16" rx="2"/><path d="M9.5 4.5V4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v.5"/><path d="M9.5 11h5M9.5 14.5h5"/></symbol>
+    <symbol id="i-paste" viewBox="0 0 24 24"><path d="M9 4.5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-12a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="3.5" rx="1"/><path d="M12 10v6.5M9.5 14l2.5 2.5 2.5-2.5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/></symbol>
+    <symbol id="i-skip" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M8 12h8"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.5 19.5h4L19 9a2.8 2.8 0 0 0-4-4L4.5 15.5z"/><path d="m13.5 6.5 4 4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="m7 9.5 3 2.5-3 2.5M12.5 15h4.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M10 7V5h4v2M6.5 7l1 12.5h9l1-12.5"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M15.5 7.5 9 14a2.1 2.1 0 0 0 3 3l7-7a3.6 3.6 0 0 0-5-5l-7.2 7.2a5 5 0 0 0 7.1 7.1l6-6"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 5.5A1.5 1.5 0 0 1 6.5 4H19v14H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4"/></symbol>
+    <symbol id="i-open" viewBox="0 0 24 24"><path d="M13.5 4.5h6v6M19.5 4.5 11 13M18 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4 3.5v-3.5h0a2 2 0 0 1-1.5-2z"/></symbol>
+    <symbol id="i-logo" viewBox="0 0 24 24"><rect x="2.5" y="5" width="12" height="14" rx="3"/><rect x="16.5" y="8" width="5" height="8" rx="2.5"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+  <!-- Top bar -->
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark"><use href="#i-logo"/></svg>
+      <span class="brand-name">Sidecar</span>
+    </div>
+
+    <button class="ws-chip" id="wsChip" title="Workspace: the AI can only touch files inside it">
+      <svg class="ico"><use href="#i-folder"/></svg>
+      <span class="ws-name" id="wsName">Choose a workspace</span>
+      <span class="ws-path" id="wsPath"></span>
+      <svg class="ico chev"><use href="#i-chev"/></svg>
+    </button>
+    <div class="menu" id="wsMenu" hidden>
+      <button data-cmd="choose"><svg class="ico"><use href="#i-folder"/></svg>Change folder…</button>
+      <button data-cmd="open"><svg class="ico"><use href="#i-open"/></svg>Open in Explorer</button>
+    </div>
+
+    <div class="topbar-spacer"></div>
+
+    <div class="field-label">Approval</div>
+    <div class="seg" id="modeSeg" role="radiogroup" aria-label="Approval mode">
+      <button role="radio" data-mode="0" title="Review every turn before it runs">Ask</button>
+      <button role="radio" data-mode="1" title="Turns that only read run on their own; anything else waits for you">Auto read-only</button>
+      <button role="radio" data-mode="2" class="risky" title="Every turn runs as soon as it's copied, scripts included">Auto all</button>
+    </div>
+
+    <button class="watch" id="watchBtn" role="switch" title="Pick up @@ACTIONS blocks from the clipboard">
+      <span class="watch-dot"></span><span id="watchLabel">Watching</span>
+    </button>
+
+    <button class="icon-btn" id="themeBtn" title="Switch light / dark">
+      <svg class="ico"><use href="#i-sun"/></svg>
+    </button>
+  </header>
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <section class="side-section">
+      <div class="eyebrow">Session</div>
+      <div class="seg seg-block" id="chatSeg" role="radiogroup" aria-label="How chats get Sidecar's instructions">
+        <button role="radio" data-agent="0" title="Paste the whole prompt at the start of every chat">Plain chat</button>
+        <button role="radio" data-agent="1" title="Your AI's agent or project holds the instructions; each chat only needs the session details">Saved agent</button>
+      </div>
+      <button class="btn btn-primary btn-block" id="promptBtn">
+        <svg class="ico"><use href="#i-copy"/></svg><span id="promptLabel">Copy session prompt</span>
+      </button>
+      <p class="side-hint" id="promptHint">Paste it into a new chat, then give the AI your task.</p>
+      <nav class="side-nav">
+        <button id="instrBtn" hidden><svg class="ico"><use href="#i-copy"/></svg>Copy agent instructions</button>
+        <button id="shareBtn"><svg class="ico"><use href="#i-files"/></svg>Share files…</button>
+        <button id="mapBtn"><svg class="ico"><use href="#i-map"/></svg>Copy workspace map</button>
+        <button id="undoBtn"><svg class="ico"><use href="#i-undo"/></svg>Undo last turn</button>
+      </nav>
+    </section>
+
+    <section class="side-section grow">
+      <div class="eyebrow">Activity <span class="count" id="histCount"></span></div>
+      <ol class="history" id="history"></ol>
+      <div class="history-empty" id="historyEmpty">Turns and notes for the AI will show up here.</div>
+    </section>
+  </aside>
+
+  <!-- Main -->
+  <main class="main" id="main">
+
+    <!-- No workspace -->
+    <section class="view view-center" id="viewSetup" hidden>
+      <div class="hero">
+        <div class="hero-icon"><svg class="ico"><use href="#i-folder"/></svg></div>
+        <h1>Pick a workspace folder</h1>
+        <p>The AI can read and change files only inside this folder. Scripts you approve run there too.</p>
+        <button class="btn btn-primary btn-lg" id="setupBtn">Choose folder…</button>
+      </div>
+    </section>
+
+    <!-- Waiting -->
+    <section class="view view-center" id="viewIdle" hidden>
+      <div class="hero">
+        <div class="listening" id="listening"><span></span><span></span><span></span></div>
+        <h1 id="idleTitle">Waiting for an action block</h1>
+        <p id="idleSub">Copy an <code>@@ACTIONS</code> block in your AI chat. Sidecar picks it up and shows it here for review.</p>
+        <ol class="flow">
+          <li><span class="flow-n">1</span><div><b id="flowStart">Copy the session prompt</b><span>Paste it into a new chat with your task.</span></div></li>
+          <li><span class="flow-n">2</span><div><b>Copy the AI's block</b><span>Use the code block's copy button.</span></div></li>
+          <li><span class="flow-n">3</span><div><b>Review and run</b><span>Results land on your clipboard. Paste them back.</span></div></li>
+        </ol>
+        <div class="hero-actions">
+          <button class="btn" id="readClipBtn"><svg class="ico"><use href="#i-clip"/></svg>Read clipboard now</button>
+          <button class="btn btn-ghost" id="pasteBtn"><svg class="ico"><use href="#i-paste"/></svg>Paste a block…</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Review / running -->
+    <section class="view view-review" id="viewReview" hidden>
+      <div class="view-head">
+        <div>
+          <div class="eyebrow" id="reviewEyebrow">Turn · Review</div>
+          <h2 id="reviewTitle">Actions</h2>
+        </div>
+        <div class="summary" id="reviewSummary"></div>
+      </div>
+
+      <div class="split">
+        <ol class="actions" id="actionList" tabindex="0" aria-label="Actions"></ol>
+        <div class="preview" id="preview">
+          <div class="preview-head">
+            <span class="kind" id="pvKind"></span>
+            <span class="preview-title" id="pvTitle"></span>
+            <span class="preview-stats" id="pvStats"></span>
+          </div>
+          <div class="preview-body" id="pvBody"></div>
+        </div>
+      </div>
+
+      <div class="actionbar">
+        <button class="btn btn-primary btn-lg" id="runBtn">
+          <svg class="ico"><use href="#i-play"/></svg><span>Run turn</span><kbd>Ctrl ⏎</kbd>
+        </button>
+        <button class="btn btn-danger-ghost" id="rejectBtn"><svg class="ico"><use href="#i-x"/></svg>Reject…</button>
+        <div class="actionbar-spacer"></div>
+        <span class="actionbar-hint" id="reviewHint">↑ ↓ to step through actions</span>
+      </div>
+    </section>
+
+    <!-- Output -->
+    <section class="view view-output" id="viewOutput" hidden>
+      <div class="view-head">
+        <div>
+          <div class="eyebrow" id="outEyebrow">Results</div>
+          <h2 id="outTitle">Results</h2>
+        </div>
+        <div class="head-actions">
+          <button class="btn" id="copyAgainBtn"><svg class="ico"><use href="#i-copy"/></svg>Copy again</button>
+          <button class="btn btn-ghost" id="outCloseBtn" title="Back to waiting"><svg class="ico"><use href="#i-x"/></svg></button>
+        </div>
+      </div>
+      <div class="callout" id="outCallout">
+        <svg class="ico"><use href="#i-chat"/></svg>
+        <div><b id="calloutTitle">On your clipboard.</b> <span id="calloutText">Paste it into the AI chat.</span></div>
+      </div>
+      <div class="output" id="outBody"></div>
+    </section>
+  </main>
+
+  <!-- Status bar -->
+  <footer class="statusbar">
+    <span class="status-dot" id="statusDot"></span>
+    <span class="status-msg" id="statusMsg">Starting…</span>
+    <div class="status-progress" id="statusProgress" hidden><span></span></div>
+  </footer>
+</div>
+
+<!-- Modal -->
+<div class="scrim" id="scrim" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h3 id="modalTitle"></h3>
+    <p id="modalText"></p>
+    <div id="modalBody"></div>
+    <div class="modal-foot">
+      <span class="modal-hint" id="modalHint"></span>
+      <button class="btn" id="modalCancel">Cancel</button>
+      <button class="btn btn-primary" id="modalOk">OK</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+# Sidecar
+
+A Windows desktop app that lets a **web-only AI** (no API, no desktop client) work on local files in a Claude Code-like loop. The AI writes an `@@ACTIONS` block. The user copies it, and Sidecar picks it up from the clipboard, previews it, runs it after approval, and puts the results on the clipboard to paste back into the chat.
+
+## Layout
+- `sidecar_core.py`: all logic, no GUI. Parser (`parse`), `Workspace` (path guard, scans), `Runner` (one `do_<action>` per action), `TurnRecord` (backups and undo), text extraction for READ (`extract_lines`), session prompt and context builders.
+- `sidecar_app.py`: the window, via pywebview (WebView2). `Api` holds the state and is the bridge: its public methods are callable from JS (`window.pywebview.api.*`); Python pushes events to the page with `Api._emit(event, data)` → `window.sidecar.receive`. Also: Win32 clipboard through ctypes (`Clipboard`), the clipboard watcher thread (polls `GetClipboardSequenceNumber`), `describe()` (an action as the page shows it), and the worker thread that runs turns.
+- `ui/`: the page. `index.html` (markup + inline SVG icons), `app.css` (design tokens for light/dark at the top), `app.js` (state, views: setup / idle / review / output, modals, event handlers). `mock.js` + `mock_data.json`: a fake api for designing in a browser (`index.html?mock`).
+- `sidecar_app_tk.py`: the old Tkinter window, run when pywebview is missing. Kept working but not extended.
+- `prompt_template.md`: the AI's instructions, with nothing specific to a workspace or a machine, so users can save them once as a web AI's agent/project instructions (`build_instructions`). Placeholders: `{{SKILLS}}`, `{{VERSION}}` (a hash of the rendered text, so it changes with the template or skills). The per-chat part (workspace path, `detect_environment`, `workspace_map`) is the session header built in code (`build_session_header`). The full session prompt for a plain chat is both together (`build_session_prompt`). Anything that depends on the workspace or the machine goes in the header, never the template. The app records the version last copied as agent instructions (`agent_version` in the config) and warns on **Copy session** when it no longer matches.
+- `skills/`: Anthropic's document skills (docx, xlsx, pptx, pdf; Apache 2.0), fetched by `get_skills.ps1`. Third-party content: don't edit it, re-fetch it.
+- `test_core.py`: unittest suite for the core. `test_app.py`: `describe()`.
+
+## Commands
+```powershell
+python -m pip install -r requirements.txt  # pywebview, for the window
+python sidecar_app.py                      # run the app (--debug opens the WebView devtools)
+python -m unittest test_core test_app -v   # tests (stdlib only)
+python -m pip install -r requirements-optional.txt   # Office/PDF libs used by READ and the AI's scripts
+powershell -ExecutionPolicy Bypass -File .\get_skills.ps1   # (re)download skills
+```
+Run the tests both with and without the optional libraries installed. Code paths differ: READ falls back to raw-XML extraction when python-docx or python-pptx is missing or can't open a file.
+
+## Rules
+- **The core uses only the standard library; the window adds only pywebview.** `sidecar_app.py` imports `webview` lazily in `main()` and falls back to `sidecar_app_tk.py`, so the rest of it stays importable and testable without it. No JS frameworks or CDNs in `ui/`: plain HTML/CSS/JS, works offline. Office and PDF libraries are optional: import them lazily behind `importlib.util.find_spec`, with a fallback or a clear "pip install X" error.
+- **A protocol change touches three places together:** the parser and handlers in `sidecar_core.py`, the action docs in `prompt_template.md`, and tests. The AI only knows what the prompt says.
+- **Action failures go back to the AI as text,** never as crashes. Handlers raise `ActionError` with a helpful message (hints for EDIT mismatches, "did you mean" for missing paths). `run_turn` turns any exception into a FAILED block and skips the remaining actions.
+- **Results must stay compact,** because they're pasted into a chat with limited context. Use `truncate()` and keep any new output small.
+- **Anything Sidecar puts on the clipboard starts with `MARKER` (`### SIDECAR`).** The clipboard watcher ignores text starting with it, which is what stops Sidecar from re-parsing its own results or the instructions, since both contain `@@ACTIONS` examples. Keep that prefix on any new clipboard output.
+- **File actions are confined to the workspace** and can't touch `.sidecar/` (`Workspace.resolve`). PS and PY scripts are NOT confined; approval is the safeguard. Don't weaken the path guard.
+- **Anything that changes files must be undoable:** call `rec.save(path)` before modifying, or `rec.before_script()` before running a script.
+- **The GUI never blocks:** turns run in a worker thread; pywebview runs each JS→Python call in its own thread. The page updates only through `_emit` events, and `Api` attributes that aren't for the page must start with `_` (pywebview exposes public attributes to JS).
+- **A new action kind or result format also touches the page:** `KIND_ICON`/`describe()` for previews, and `parseResults()` in `app.js`, which reads the `[n] LABEL  -> ok|FAILED|SKIPPED` lines of the results message.
+
+## Windows gotchas
+- PowerShell runs as `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <base64 UTF-16LE>`. Scripts over about 7000 characters go to a temporary `.ps1` file because of the command-line length limit. A UTF-8 output prelude is prepended. Errors may arrive as CLIXML on stderr; `_clean_clixml` decodes them.
+- Python scripts run as `python -X utf8 <tmpfile>` with the workspace as the current folder. `python_exe()` avoids `pythonw.exe`, which has no console.
+- Timeouts kill the whole process tree with `taskkill /T /F`.
+- Text files keep their encoding (BOM, cp1252 fallback) and their line endings (CRLF or LF) through EDIT and WRITE.
+- Skill folders contain paths over 260 characters, so copy them with `robocopy`, not `Copy-Item`.
+- The skills were written for Linux. `scripts/office/soffice.py` and `xlsx/scripts/recalc.py` fail on Windows (`AF_UNIX`). Their other Python helpers work. The prompt and the SKILL action's output both tell the AI about this; keep them in sync.
+
+## Runtime files (per workspace, in `.sidecar/`)
+- `state.json`: turn counter.
+- `snapshots/turnNNNN/`: backups plus `record.json`. The last 20 are kept.
+- `trash/`: files removed by DELETE and by undo.
+- `tmp/`: script files.
+- `log.md`: every turn's actions and results.
+
+App settings are stored in `~\.sidecar_app.json`.

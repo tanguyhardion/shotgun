@@ -1,0 +1,78 @@
+# Sidecar
+
+Sidecar lets a web-only AI (ChatGPT, Claude, or anything else on a web platform) work on files on your Windows PC in a Claude Code-like loop. The AI writes an **action block**; you copy it; Sidecar shows it to you, runs it after you approve, and puts the results on your clipboard so you can paste them back.
+
+```
+AI chat ──@@ACTIONS block──▶ (copy) ──▶ Sidecar: preview → approve → run in workspace
+   ▲                                                         │
+   └──────────── (paste) ◀── results on your clipboard ◀─────┘
+```
+
+## Setup
+1. Python 3.10 or newer, and the window library:
+   ```
+   python -m pip install -r requirements.txt
+   ```
+   That installs pywebview, which shows Sidecar's window with Windows' built-in WebView2 (Edge). Without it, Sidecar opens a basic Tkinter window instead.
+2. Recommended: the Office and PDF libraries the AI's scripts will use:
+   ```
+   python -m pip install -r requirements-optional.txt
+   ```
+3. Optional: Anthropic's document skills, which give the AI expert guides and helper scripts:
+   ```
+   powershell -ExecutionPolicy Bypass -File .\get_skills.ps1
+   ```
+   You can also copy the `docx`, `xlsx`, `pptx` and `pdf` folders from https://github.com/anthropics/skills into `skills\` yourself.
+4. Optional: LibreOffice, for conversions, recalculating formulas and rendering pages.
+
+## Use
+```
+python sidecar_app.py
+```
+1. Click **Choose folder…** (or the workspace chip at the top) and pick a folder. The AI can only touch files inside it.
+2. Click **Copy session prompt** in the sidebar, paste it into a new chat, and add your task. The prompt teaches the AI the protocol and tells it about your machine: Windows, PowerShell, Python, which libraries and tools are installed, available skills, and the folder layout.
+
+   **With a saved agent or project.** If your AI lets you save reusable instructions (an "agent", "project" or "gem"), switch the sidebar to **Saved agent**. Click **Copy agent instructions** once and paste them into the agent's instructions. They hold the protocol, the rules and the skills list, nothing specific to a folder or a machine. Then for each chat, click **Copy session** and paste it into a new chat with the agent, together with your task. The session message holds what changes: the workspace path, the machine's setup and the folder layout. The instructions carry a version (`v1a2b3c`). If Sidecar's prompt or skills change, **Copy session** says your agent's instructions are out of date, and the AI mentions it too.
+3. When the AI answers with an action block, click the code block's **copy** button. Sidecar picks it up from the clipboard, comes to the front and lists each action for review. Step through them with ↑/↓: edits and overwrites show as a diff with line numbers, scripts show the full code, and actions that will fail as written are flagged before you run anything.
+4. Click **Run turn** (Ctrl+Enter), or **Reject…** with a reason for the AI.
+5. The results are copied for you and shown action by action. Paste them into the chat. Repeat until the AI says it's done.
+
+Everything Sidecar copied for the chat this session (turns, rejections, undo notes, prompts) is listed under **Activity** in the sidebar; click one to see it again or **Copy again**.
+
+The window follows the Windows light/dark setting; the sun/moon button at the top right switches it and remembers your choice.
+
+To give the AI files, you can:
+- attach them to the chat directly (the AI then edits the workspace copy through actions), or
+- use **Share files…** to paste a text extract with line numbers. Files from outside the workspace can be copied in first.
+
+## Actions the AI can use
+| Action | What it does |
+|---|---|
+| `READ path offset limit` | Text with line numbers; Word, Excel, PowerPoint and PDF as a read-only text extract |
+| `LIST path depth` / `GLOB pattern` / `GREP pattern glob i` | Explore and search |
+| `WRITE path` … `@@END` | Create or replace a text file |
+| `EDIT path` `@@OLD`/`@@NEW` … `@@END` | Exact find-and-replace (must match exactly once, or `all=true`) |
+| `PS timeout` … `@@END` | Run Windows PowerShell in the workspace |
+| `PY timeout` … `@@END` | Run Python in the workspace; reports created, modified and deleted files |
+| `DELETE path` | Move to Sidecar's trash |
+| `ATTACH path` | Open Explorer on a file so you can upload it to the chat |
+| `SKILL name file` | Load a skill guide from `skills\` |
+
+Actions run in order. When one fails, the rest are skipped, and the results tell the AI why.
+
+## Safety
+- **Approval modes** (top right): *Ask* (default), *Auto read-only* (runs turns that only read), or *Auto all*. Keep "ask" until you trust the flow.
+- **Workspace only:** paths outside the workspace and the `.sidecar` folder are refused for READ, WRITE, EDIT, DELETE and the other file actions. **Scripts (PS/PY) are not confined**: they run with your permissions. That's what the approval step is for, so read them before you run them.
+- **Undo:** Sidecar backs up every file it changes. Before the first script of a turn, it snapshots the whole workspace (if under 200 MB). **Undo last turn** restores those files and moves files that turn created to `.sidecar\trash`. Undo again to go further back; the last 20 turns are kept.
+- **Log:** every turn is recorded in `.sidecar\log.md`.
+- **Untrusted content:** files the AI reads can contain text that tries to steer it. The approval step protects against that too.
+
+## Files
+- `sidecar_app.py`: the window: pywebview plus the bridge between the page and the core
+- `ui/`: the page (`index.html`, `app.css`, `app.js`). `ui/mock.js` and `ui/mock_data.json` let you work on the design in a browser without Python: serve `ui/` (`python -m http.server -d ui`) and open `index.html?mock` (add `&pending`, `&results`, `&theme=dark`).
+- `sidecar_app_tk.py`: the basic Tkinter window, used when pywebview isn't installed
+- `sidecar_core.py`: parser, actions, snapshots and results (no GUI; tested by `test_core.py`)
+- `prompt_template.md`: the session prompt. Edit it to change how the AI behaves.
+- `get_skills.ps1`, `requirements-optional.txt`: optional setup
+
+Run the tests: `python -m unittest test_core test_app -v`

@@ -1,0 +1,13 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Sidecar's per-workspace runtime files (backups, trash, log)
+.sidecar/
+
+# Third-party skills: fetched by get_skills.ps1, not edited here
+skills/
+
+# Local Claude Code settings
+.claude/settings.local.json
