@@ -13,6 +13,7 @@ A Windows desktop app that lets a **web-only AI** (no API, no desktop client) wo
 
 ## Commands
 ```powershell
+.\setup.cmd                                # create .venv if missing, install both requirements, fetch skills if missing, launch
 python -m pip install -r requirements.txt  # pywebview, for the window
 python sidecar_app.py                      # run the app (--debug opens the WebView devtools)
 python -m unittest test_core test_app -v   # tests (stdlib only)

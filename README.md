@@ -9,6 +9,9 @@ AI chat ──@@ACTIONS block──▶ (copy) ──▶ Sidecar: preview → app
 ```
 
 ## Setup
+**Quick way:** install Python 3.10 or newer, then double-click `setup.cmd`. It creates a virtual environment in `.venv` (if there isn't one), installs both requirements files into it, downloads the skills if they're missing, and starts Sidecar. The first run takes several minutes, mostly for pandas and PyMuPDF. Later runs skip the install unless a requirements file changed, so `setup.cmd` also works as the everyday launcher.
+
+**By hand:**
 1. Python 3.10 or newer, and the window library:
    ```
    python -m pip install -r requirements.txt
