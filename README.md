@@ -26,7 +26,7 @@ AI chat ──@@ACTIONS block──▶ (copy) ──▶ Sidecar: preview → app
    powershell -ExecutionPolicy Bypass -File .\get_skills.ps1
    ```
    You can also copy the `docx`, `xlsx`, `pptx` and `pdf` folders from https://github.com/anthropics/skills into `skills\` yourself.
-4. Optional: LibreOffice, for conversions, recalculating formulas and rendering pages.
+4. Microsoft Office (Word, Excel, PowerPoint), if installed, is what the AI uses to recalculate formulas, export to PDF, convert legacy files and edit files you have open, by driving it through COM. Nothing else needs installing: LibreOffice is only a fallback for machines without Office.
 
 ## Use
 ```

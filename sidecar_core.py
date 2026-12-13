@@ -422,8 +422,8 @@ def extract_lines(path: Path):
     if ext == ".pdf":
         return _pdf_lines(path)
     if ext in LEGACY_EXT:
-        raise ActionError(f"{ext} is a legacy binary format; convert it first "
-                          "(LibreOffice: soffice --headless --convert-to docx/xlsx/pptx)")
+        raise ActionError(f"{ext} is a legacy binary format; convert a copy first: open it in Office "
+                          "through COM and SaveAs docx/xlsx/pptx (or LibreOffice: soffice --headless --convert-to)")
     if ext in IMAGE_EXT:
         size = path.stat().st_size
         desc = f"image, {size:,} bytes"
@@ -809,10 +809,12 @@ class Runner:
                 "NOTE: skill guides were written for Linux. On this Windows machine: use `python` not `python3`; "
                 "Python's zipfile instead of `zip`/`unzip` (repack Office files with the snippet from your Sidecar "
                 "instructions, no folder entries); PowerShell instead of bash. scripts/office/soffice.py and "
-                "xlsx/scripts/recalc.py do NOT work on Windows (they need Unix sockets): call LibreOffice directly "
-                "with the path listed under 'This computer', if it's installed. Other Python helper scripts (validate.py, "
-                "merge_runs.py, comment.py, slide_text.py, the pdf form scripts) work. docx-js / pptxgenjs need "
-                "Node.js and the npm package; if missing, use python-docx / python-pptx.\n"
+                "xlsx/scripts/recalc.py do NOT work on Windows (they need Unix sockets): where the guide uses "
+                "LibreOffice (recalculate, convert, render to PDF), use Microsoft Office through COM as your Sidecar "
+                "instructions describe (LibreOffice only if it's listed under 'This computer' and Office isn't). "
+                "Other Python helper scripts (validate.py, merge_runs.py, comment.py, slide_text.py, the pdf form "
+                "scripts) work. docx-js / pptxgenjs need Node.js, which you can't install: if it's missing, use "
+                "python-docx / python-pptx. Install nothing but pip packages.\n"
                 "----\n")
         return True, head + text
 
@@ -978,6 +980,29 @@ def find_soffice():
     return None
 
 
+OFFICE_APPS = (("Word", "Word.Application"), ("Excel", "Excel.Application"), ("PowerPoint", "PowerPoint.Application"))
+
+
+def find_office() -> str | None:
+    """The Microsoft Office apps registered for COM automation, e.g. "Word, Excel, PowerPoint (16)"."""
+    try:
+        import winreg
+    except ImportError:
+        return None
+    found, ver = [], ""
+    for name, progid in OFFICE_APPS:
+        try:
+            winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, progid + r"\CLSID"))
+        except OSError:
+            continue
+        found.append(name)
+        try:
+            ver = ver or winreg.QueryValue(winreg.HKEY_CLASSES_ROOT, progid + r"\CurVer").rsplit(".", 1)[-1]
+        except OSError:
+            pass
+    return f"{', '.join(found)}{f' ({ver})' if ver else ''}" if found else None
+
+
 def list_skills() -> list[str]:
     if not SKILLS_DIR.is_dir():
         return []
@@ -1001,7 +1026,7 @@ def detect_environment(settings: Settings | None = None) -> str:
     libs = [("docx", "python-docx"), ("openpyxl", "openpyxl"), ("pptx", "python-pptx"),
             ("pdfplumber", "pdfplumber"), ("pypdf", "pypdf"), ("fitz", "PyMuPDF (fitz)"),
             ("pandas", "pandas"), ("PIL", "Pillow"), ("reportlab", "reportlab"),
-            ("matplotlib", "matplotlib"), ("pdf2image", "pdf2image")]
+            ("matplotlib", "matplotlib"), ("pdf2image", "pdf2image"), ("win32com", "pywin32 (win32com)")]
     have = [n for m, n in libs if importlib.util.find_spec(m)]
     missing = [n for m, n in libs if not importlib.util.find_spec(m)]
     ps_ver = "unknown"
@@ -1011,7 +1036,7 @@ def detect_environment(settings: Settings | None = None) -> str:
         ps_ver = out.strip() or ps_ver
     except OSError:
         pass
-    tools = {"LibreOffice (soffice)": find_soffice(), "pandoc": shutil.which("pandoc"),
+    tools = {"Microsoft Office (COM)": find_office(), "LibreOffice (soffice)": find_soffice(), "pandoc": shutil.which("pandoc"),
              "pdftoppm (Poppler)": shutil.which("pdftoppm"), "tesseract (OCR)": shutil.which("tesseract"),
              "git": shutil.which("git"), "Node.js": shutil.which("node")}
     return "\n".join([

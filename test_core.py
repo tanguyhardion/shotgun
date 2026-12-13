@@ -4,6 +4,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 import sidecar_core as core
 
@@ -190,6 +191,7 @@ class SkillAndPromptTests(Base):
         self.assertTrue(ok, text)
         self.assertIn("Use pandoc.", text)
         self.assertIn("scripts/x.py", text)
+        self.assertIn("Microsoft Office through COM", text)      # the Windows note replaces soffice/recalc
         text, ok = self.run_block('@@SKILL name="nope"')
         self.assertFalse(ok)
         text, ok = self.run_block('@@SKILL name="docx" file="../../etc"')
@@ -219,11 +221,37 @@ class SkillAndPromptTests(Base):
         self.assertIn(version, h.splitlines()[0])
         self.assertIn(f"Workspace folder: {self.ws.root}", h)
         self.assertIn("PowerShell 5", h)
+        self.assertIn("Microsoft Office (COM): ", h)
         self.assertNotIn("@@ACTIONS", h)
+        self.assertIn("## Office through COM", text)
+        self.assertNotIn("Microsoft Office (COM): ", text)
         # the version follows the template
         alt = core.SKILLS_DIR / "tpl.md"
         alt.write_text(tpl.read_text("utf-8") + "\nOne more rule.\n", "utf-8")
         self.assertNotEqual(core.build_instructions(alt)[1], version)
+
+
+class OfficeDetectionTests(unittest.TestCase):
+    def test_find_office(self):
+        import winreg
+        keys = {r"Excel.Application\CLSID", r"Word.Application\CLSID"}
+
+        def open_key(root, sub):
+            if sub not in keys:
+                raise OSError(sub)
+            return winreg.HKEY_CLASSES_ROOT
+
+        def query(root, sub):
+            if sub == r"Word.Application\CurVer":
+                return "Word.Application.16"
+            raise OSError(sub)
+
+        with mock.patch.object(winreg, "OpenKey", open_key), mock.patch.object(winreg, "CloseKey", lambda k: None), \
+                mock.patch.object(winreg, "QueryValue", query):
+            self.assertEqual(core.find_office(), "Word, Excel (16)")
+        keys.clear()
+        with mock.patch.object(winreg, "OpenKey", open_key):
+            self.assertIsNone(core.find_office())
 
 
 if __name__ == "__main__":

@@ -37,6 +37,9 @@ Run the tests both with and without the optional libraries installed. Code paths
 - **The GUI never blocks:** turns run in a worker thread; pywebview runs each JS→Python call in its own thread. The page updates only through `_emit` events, and `Api` attributes that aren't for the page must start with `_` (pywebview exposes public attributes to JS).
 - **A new action kind or result format also touches the page:** `KIND_ICON`/`describe()` for previews, and `parseResults()` in `app.js`, which reads the `[n] LABEL  -> ok|FAILED|SKIPPED` lines of the results message.
 
+## Target machine
+A locked-down work laptop: Microsoft Office is installed, only pip packages can be installed (no installers, winget, npm or Node.js), and the network may block downloads. The prompt steers the AI to the Python libraries for editing closed Office files and to Office through COM (win32com or PowerShell) for recalculating, exporting to PDF, converting legacy formats and editing files open in Office. LibreOffice is only a fallback when it's present and Office isn't. `find_office()` reports the Office apps in the session header.
+
 ## Windows gotchas
 - PowerShell runs as `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <base64 UTF-16LE>`. Scripts over about 7000 characters go to a temporary `.ps1` file because of the command-line length limit. A UTF-8 output prelude is prepended. Errors may arrive as CLIXML on stderr; `_clean_clixml` decodes them.
 - Python scripts run as `python -X utf8 <tmpfile>` with the workspace as the current folder. `python_exe()` avoids `pythonw.exe`, which has no console.

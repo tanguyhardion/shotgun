@@ -9,6 +9,8 @@ pymupdf
 pandas
 pillow
 reportlab
+# Drives Microsoft Office (COM) from Python: recalculate, export to PDF, edit files open in Office:
+pywin32
 # The skills' validate.py and some helper scripts also use these:
 lxml
 defusedxml
