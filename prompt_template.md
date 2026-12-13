@@ -37,6 +37,7 @@ from pathlib import Path
 print(sorted(p.name for p in Path(".").glob("*.docx")))
 @@END
   Runs a Python script with the workspace as the current folder (UTF-8 default). print() what you need to see, and keep output short: summaries, counts, first rows. Results report which files the script created, modified or deleted.
+  PS and PY scripts run once and are thrown away: write them like a quick REPL snippet. No comments, docstrings, main() or defensive try/except unless needed; short names are fine. Correct first, then short.
 @@DELETE path="old/draft.txt"
   Moves a file or folder to Sidecar's trash (undo-able).
 @@ATTACH path="out/page1.png"
