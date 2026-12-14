@@ -49,6 +49,7 @@ const S = {
   shown: null,       // output on screen
   watch: true,
   mode: 0,
+  back: 0,           // results: 0 copy, 1 paste into the chat, 2 paste and send
   theme: "dark",
 };
 
@@ -93,14 +94,15 @@ function renderWs() {
   chip.title = S.ws ? `Workspace: ${S.ws.path}\nThe AI can only touch files inside it.` : "Choose the folder the AI works in";
   for (const id of ["#promptBtn", "#shareBtn", "#mapBtn", "#undoBtn"]) $(id).disabled = !S.ws;
 }
-function renderMode() {
-  $$("#modeSeg button").forEach(b => b.setAttribute("aria-checked", String(+b.dataset.mode === S.mode)));
-  const on = $('#modeSeg [aria-checked="true"]');
-  if (on) {                   // slide the highlight under the chosen mode
-    $("#modeSeg").style.setProperty("--x", on.offsetLeft + "px");
-    $("#modeSeg").style.setProperty("--w", on.offsetWidth + "px");
+function renderSeg(id, key, value) {
+  $$(`#${id} button`).forEach(b => b.setAttribute("aria-checked", String(+b.dataset[key] === value)));
+  const on = $(`#${id} [aria-checked="true"]`);
+  if (on) {                   // slide the highlight under the chosen option
+    $("#" + id).style.setProperty("--x", on.offsetLeft + "px");
+    $("#" + id).style.setProperty("--w", on.offsetWidth + "px");
   }
 }
+function renderMode() { renderSeg("modeSeg", "mode", S.mode); renderSeg("backSeg", "back", S.back); }
 function renderWatch() {
   const b = $("#watchBtn");
   b.setAttribute("aria-checked", String(S.watch));
@@ -303,7 +305,8 @@ function renderOutput(o) {
   if (o.kind === "turn") {
     const r = parseResults(o.text);
     const nfail = r.blocks.filter(b => b.status === "FAILED").length;
-    $("#outTitle").textContent = `Turn ${o.turn} ` + (o.ok ? "ran cleanly" : "stopped at a failure");
+    const stopped = r.blocks.some(b => b.status.startsWith("SKIPPED"));
+    $("#outTitle").textContent = `Turn ${o.turn} ` + (o.ok ? "ran cleanly" : stopped ? "stopped at a failure" : "had a failure");
     callout.className = "callout enter" + (o.ok ? "" : " bad");
     $("#calloutTitle").textContent = "Results are on your clipboard.";
     $("#calloutText").textContent = o.ok ? "Paste them into the AI chat to continue."
@@ -527,6 +530,12 @@ function wire() {
     if (!b) return;
     S.mode = +b.dataset.mode; renderMode(); S.api.set_mode(S.mode);
   };
+  $("#backSeg").onclick = e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    S.back = +b.dataset.back; renderMode(); S.api.set_back(S.back);
+  };
+  new ResizeObserver(renderMode).observe($("#backSeg"));
   $("#instrBtn").onclick = cmd.instructions;
   $("#watchBtn").onclick = () => { S.watch = !S.watch; renderWatch(); S.api.set_watch(S.watch); };
   $("#themeBtn").onclick = async () => switchTheme(await S.api.set_theme(S.theme === "dark" ? "light" : "dark"));
@@ -558,7 +567,7 @@ function wire() {
 async function boot(api) {
   S.api = api;
   const st = await api.init();
-  S.ws = st.workspace; S.mode = st.mode; S.watch = st.watch;
+  S.ws = st.workspace; S.mode = st.mode; S.back = st.back || 0; S.watch = st.watch;
   applyTheme(st.theme);
   renderWs(); renderMode(); renderWatch(); renderHistory();
   home();

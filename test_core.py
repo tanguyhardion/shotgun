@@ -93,11 +93,55 @@ class FileTests(Base):
         text, ok = self.run_block('@@EDIT path="w.txt"', "@@OLD", "  ONE", "@@NEW", "x", "@@END")
         self.assertIn("different indentation", text)
 
-    def test_failure_skips_rest(self):
-        text, ok = self.run_block('@@READ path="missing.txt"', '@@WRITE path="b.txt"', "x", "@@END")
+    def test_failure_skips_changes_but_not_reads(self):
+        (self.dir / "a.txt").write_text("alpha\n")
+        text, ok = self.run_block('@@READ path="missing.txt"', '@@WRITE path="b.txt"', "x", "@@END",
+                                  '@@READ path="a.txt"')
         self.assertFalse(ok)
-        self.assertIn("SKIPPED", text)
+        self.assertIn("[2] WRITE  b.txt  -> SKIPPED (action 1 failed)", text)
         self.assertFalse((self.dir / "b.txt").exists())
+        self.assertIn("[3] READ  a.txt  -> ok", text)
+        self.assertIn("1\talpha", text)
+        self.assertIn("(turn 1: 2/3 actions ran, action 1 failed)", text)
+
+    def test_keep_going(self):
+        acts = core.parse('@@ACTIONS keep_going=true\n@@READ path="missing.txt"\n@@WRITE path="b.txt"\nx\n@@END\n'
+                          '@@READ path="gone.txt"\n@@DONE')
+        self.assertTrue(acts.keep_going)
+        self.assertFalse(core.parse(block("@@LIST")).keep_going)
+        self.assertTrue(core.looks_like_block("@@ACTIONS keep_going=true\n@@LIST\n@@DONE"))
+        self.assertFalse(core.looks_like_block("@@ACTIONS blocks are what you write"))
+        text, rec, ok = self.runner.run_turn(acts, 1)
+        self.assertFalse(ok)
+        self.assertTrue((self.dir / "b.txt").exists())
+        self.assertNotIn("SKIPPED", text)
+        self.assertIn("3/3 actions ran, actions 1, 3 failed", text)
+
+    def test_read_pattern(self):
+        for n in ("a", "b"):
+            (self.dir / f"{n}.py").write_text(f"x = '{n}'\n" * 5)
+        (self.dir / "c.md").write_text("no\n")
+        text, ok = self.run_block('@@READ pattern="*.py" limit=2')
+        self.assertTrue(ok, text)
+        self.assertIn("2 file(s) match, 2 lines each at most", text)
+        self.assertIn("=== a.py:", text)
+        self.assertIn("=== b.py:", text)
+        self.assertIn("READ with offset=3", text)
+        self.assertNotIn("c.md", text)
+        text, ok = self.run_block('@@READ pattern="*.nothing"')
+        self.assertFalse(ok)
+        with self.assertRaises(core.ParseError):
+            core.parse(block("@@READ limit=3"))
+
+    def test_grep_context(self):
+        (self.dir / "g.txt").write_text("one\ntwo\nHIT a\nfour\nfive\nsix\nseven\nHIT b\nnine\n")
+        text, ok = self.run_block('@@GREP pattern="HIT" context=1')
+        self.assertTrue(ok, text)
+        self.assertIn("2 match(es) in 1 file(s)", text)
+        self.assertIn("g.txt-2- two\ng.txt:3: HIT a\ng.txt-4- four\n--\ng.txt-7- seven\ng.txt:8: HIT b\n"
+                      "g.txt-9- nine", text)
+        text, ok = self.run_block('@@GREP pattern="HIT"')
+        self.assertIn("g.txt:3: HIT a\ng.txt:8: HIT b", text)
 
     def test_path_guard(self):
         for p in ("../evil.txt", "C:/Windows/x.txt", ".sidecar/state.json"):

@@ -67,6 +67,13 @@
       <button role="radio" data-mode="2" class="risky" title="Every turn runs as soon as it's copied, scripts included">Auto all</button>
     </div>
 
+    <div class="field-label">Results</div>
+    <div class="seg" id="backSeg" role="radiogroup" aria-label="What Sidecar does with results">
+      <button role="radio" data-back="0" title="Results go on the clipboard and Sidecar switches back to the chat; you paste them">Copy</button>
+      <button role="radio" data-back="1" title="Sidecar also pastes them into the chat's message box; you press Enter">Paste</button>
+      <button role="radio" data-back="2" class="risky" title="Sidecar pastes and sends them, so the AI carries on by itself. With Auto all, the loop runs hands-free">Paste + send</button>
+    </div>
+
     <button class="watch" id="watchBtn" role="switch" title="Pick up @@ACTIONS blocks from the clipboard">
       <span class="watch-dot"></span><span id="watchLabel">Watching</span>
     </button>

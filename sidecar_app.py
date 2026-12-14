@@ -31,6 +31,7 @@ UI = HERE / "ui" / "index.html"
 TEMPLATE = HERE / "prompt_template.md"
 CONFIG = Path.home() / ".sidecar_app.json"
 MODES = ["Ask every turn", "Auto-run read-only turns", "Auto-run everything"]   # stored in the config
+BACK = ["copy", "paste", "send"]    # what happens to results in the chat: nothing, Ctrl+V, Ctrl+V then Enter
 CHANGE_KINDS = {"WRITE", "EDIT", "ATTACH"}      # everything else that isn't read-only runs code or deletes
 BG = {"dark": "#141413", "light": "#F7F7F4"}    # window background before the page paints
 
@@ -140,6 +141,9 @@ class Focus:
         for f in ("SetForegroundWindow", "BringWindowToTop", "IsIconic", "IsWindow", "IsWindowVisible"):
             getattr(u, f).argtypes = [wintypes.HWND]
         u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        u.GetAsyncKeyState.argtypes = [ctypes.c_int]
+        u.GetAsyncKeyState.restype = ctypes.c_short
+        u.keybd_event.argtypes = [wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ctypes.c_size_t]
         self.u, self.k = u, k
 
     def current(self) -> int:
@@ -167,6 +171,23 @@ class Focus:
             if attached:
                 self.u.AttachThreadInput(me, other, False)
         return self.current() == hwnd
+
+    def _held(self) -> bool:
+        return any(self.u.GetAsyncKeyState(vk) & 0x8000 for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C))
+
+    def keys(self, *combos):
+        """Type key combos into the focused window, e.g. keys((CTRL, V), (ENTER,)). Waits (up to 2s)
+        until the user lets go of Shift/Ctrl/Alt/Win, so a held Ctrl from Ctrl+Enter can't mix in."""
+        for _ in range(40):
+            if not self._held():
+                break
+            time.sleep(0.05)
+        for combo in combos:
+            for vk in combo:
+                self.u.keybd_event(vk, 0, 0, 0)
+            for vk in reversed(combo):
+                self.u.keybd_event(vk, 0, 2, 0)    # KEYEVENTF_KEYUP
+            time.sleep(0.25)                       # let the page take the paste before Enter
 
 
 # --------------------------------------------------------------------------- previews for the page
@@ -301,10 +322,16 @@ class Api:
         """Sidecar's answer is on the clipboard: go back to the chat the block came from, ready
         for Ctrl+V. Without one (block pasted into Sidecar), come forward instead."""
         target, self._return_to = self._return_to, 0
-        if target and self._focus.activate(target):
-            self._beep()
-        else:
+        if not (target and self._focus.activate(target)):
             self._attention()
+            return
+        back = self._cfg.get("back", BACK[0])
+        if back != BACK[0]:
+            time.sleep(0.15)                       # the chat window settles after taking focus
+            if self._focus.current() == target:    # never type into a window the user switched to
+                ctrl_v, enter = (0x11, 0x56), (0x0D,)
+                self._focus.keys(ctrl_v, enter) if back == "send" else self._focus.keys(ctrl_v)
+        self._beep()
 
     def _need_ws(self) -> bool:
         if not self._ws:
@@ -317,13 +344,19 @@ class Api:
     def init(self):
         self._ready.set()
         mode = self._cfg.get("mode", MODES[0])
+        back = self._cfg.get("back", BACK[0])
         return {"workspace": self._ws_info(), "mode": MODES.index(mode) if mode in MODES else 0,
+                "back": BACK.index(back) if back in BACK else 0,
                 "watch": self._cfg.get("watch", True), "theme": self._theme(),
                 "themePref": self._cfg.get("theme", "system")}
 
     # ---- settings
     def set_mode(self, i: int):
         self._cfg["mode"] = MODES[max(0, min(int(i), 2))]
+        self._save_cfg()
+
+    def set_back(self, i: int):
+        self._cfg["back"] = BACK[max(0, min(int(i), 2))]
         self._save_cfg()
 
     def set_watch(self, on: bool):

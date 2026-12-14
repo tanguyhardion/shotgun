@@ -78,9 +78,15 @@ class Action:
         return f"{self.kind}  {main}" + (f"  ({extra})" if extra else "")
 
 
+class ActionList(list):
+    """A parsed block: its actions, plus the options on its @@ACTIONS line."""
+    keep_going = False
+
+
 # --------------------------------------------------------------------------- parsing
 
 ATTR_RE = re.compile(r'(\w+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|(\S+))')
+ACTIONS_RE = re.compile(r"@@ACTIONS(?:\s+(\w+\s*=.*))?$", re.I)     # the block's first line, with options
 
 
 def parse_attrs(s: str) -> dict:
@@ -129,7 +135,7 @@ def looks_like_block(text: str) -> bool:
         return False
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     for i, l in enumerate(lines):
-        if l.strip().upper() != "@@ACTIONS":
+        if not ACTIONS_RE.match(l.strip()):
             continue
         for nxt in lines[i + 1:]:
             s = nxt.strip()
@@ -145,10 +151,12 @@ def parse(text: str):
     """Return a list of Actions, or None when the text holds no action block.
     Raises ParseError for a malformed block."""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    start = next((i for i, l in enumerate(lines) if l.strip().upper() == "@@ACTIONS"), None)
+    start = next((i for i, l in enumerate(lines) if ACTIONS_RE.match(l.strip())), None)
     if start is None:
         return None
-    actions, i = [], start + 1
+    actions, i = ActionList(), start + 1
+    opts = parse_attrs(ACTIONS_RE.match(lines[start].strip()).group(1) or "")
+    actions.keep_going = _truthy(opts.get("keep_going", "false"))
     while True:
         if i >= len(lines):
             raise ParseError("found @@ACTIONS but no @@DONE: the block looks cut off")
@@ -184,8 +192,11 @@ def parse(text: str):
             if kind in ("PS", "PY") and not act.body.strip():
                 raise ParseError(f"line {act.line}: @@{kind} has an empty script")
         need = REQUIRED.get(kind)
+        if kind == "READ" and act.attrs.get("pattern"):
+            need = None
         if need and not act.attrs.get(need):
-            raise ParseError(f'line {act.line}: @@{kind} needs {need}="..."')
+            raise ParseError(f'line {act.line}: @@{kind} needs {need}="..."'
+                             + (' (or pattern="..." to read several files)' if kind == "READ" else ""))
         actions.append(act)
     if not actions:
         raise ParseError("the action block is empty")
@@ -651,6 +662,8 @@ class Runner:
 
     # ---- each action returns (ok, output)
     def do_read(self, a, rec):
+        if not a.path:
+            return self._read_many(a)
         full = self.ws.resolve(a.path, must_exist=True)
         if full.is_dir():
             return self.do_list(Action("LIST", {"path": a.path}), rec)
@@ -668,6 +681,34 @@ class Runner:
         body = "\n".join(f"{n:>6}\t{l[:2000]}" for n, l in enumerate(sel, off))
         more = f"\n... {len(lines) - end} more lines (READ with offset={end + 1})" if end < len(lines) else ""
         return True, f"{head}\n{body}{more}"
+
+    def _read_many(self, a):
+        """READ pattern="...": every matching file, a slice of each, in one action."""
+        files = self._matches(a.attrs["pattern"])
+        if not files:
+            raise ActionError(f"no files match {a.attrs['pattern']}")
+        cap = 20
+        per = _int(a, "limit", 150, lo=1, hi=5000)
+        parts = []
+        for f in files[:cap]:
+            rel = self.ws.rel(f)
+            try:
+                _, out = self.do_read(Action("READ", {"path": rel, "limit": str(per)}), None)
+            except ActionError as e:
+                out = f"(can't read: {e})"
+            parts.append(f"=== {rel}: {out}")
+        extra = f"\n=== ... {len(files) - cap} more files match; narrow the pattern" if len(files) > cap else ""
+        return True, f"{len(files)} file(s) match, {per} lines each at most\n" + "\n\n".join(parts) + extra
+
+    def _matches(self, pattern: str) -> list[Path]:
+        """Workspace files matching a glob pattern, skipping tool folders; newest first."""
+        hits = []
+        for f in self.ws.root.glob(pattern.replace("\\", "/")):
+            rel = f.relative_to(self.ws.root)
+            if f.is_file() and not any(p.lower() in SKIP_DIRS for p in rel.parts):
+                hits.append(f)
+        hits.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+        return hits
 
     def do_list(self, a, rec):
         base = self.ws.resolve(a.attrs.get("path", "."), must_exist=True)
@@ -695,14 +736,7 @@ class Runner:
         return True, f"{self.ws.rel(base)}/\n" + ("\n".join(out) or "(empty folder)")
 
     def do_glob(self, a, rec):
-        pat = a.attrs["pattern"].replace("\\", "/")
-        hits = []
-        for f in self.ws.root.glob(pat):
-            rel = f.relative_to(self.ws.root)
-            if any(p.lower() in SKIP_DIRS for p in rel.parts) or not f.is_file():
-                continue
-            hits.append(f)
-        hits.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+        hits = self._matches(a.attrs["pattern"])
         lines = [f"{self.ws.rel(f)}  ({_human(f.stat().st_size)})" for f in hits[:200]]
         extra = f"\n... {len(hits) - 200} more" if len(hits) > 200 else ""
         return True, (f"{len(hits)} file(s), newest first\n" + "\n".join(lines) + extra) if hits else "no matches"
@@ -714,7 +748,9 @@ class Runner:
         except re.error as e:
             raise ActionError(f"bad regex: {e}")
         pat = a.attrs.get("glob", "**/*").replace("\\", "/")
-        out, nfiles = [], 0
+        ctx = _int(a, "context", 0, lo=0, hi=10)
+        cap = 200
+        out, nmatch, nfiles = [], 0, 0
         for f in self.ws.root.glob(pat):
             rel = f.relative_to(self.ws.root)
             if (not f.is_file() or any(p.lower() in SKIP_DIRS for p in rel.parts)
@@ -724,19 +760,26 @@ class Runner:
                 text, _, _ = read_text_file(f)
             except (ActionError, OSError):
                 continue
-            hit = False
-            for n, l in enumerate(text.split("\n"), 1):
-                if rx.search(l):
-                    out.append(f"{rel.as_posix()}:{n}: {l.strip()[:300]}")
-                    hit = True
-                    if len(out) >= 200:
-                        break
-            nfiles += hit
-            if len(out) >= 200:
-                out.append("... (stopped at 200 matches)")
+            lines = text.split("\n")
+            hits = [n for n, l in enumerate(lines) if rx.search(l)][:cap - nmatch]
+            if not hits:
+                continue
+            nfiles += 1
+            nmatch += len(hits)
+            name, shown = rel.as_posix(), -1
+            for n in hits:      # like grep -n -C: "file:12: match", "file-11- context", "--" between groups
+                lo, hi = max(n - ctx, shown + 1), min(n + ctx, len(lines) - 1)
+                if ctx and out and (shown < 0 or lo > shown + 1):
+                    out.append("--")
+                for k in range(lo, hi + 1):
+                    sep = ":" if k == n or rx.search(lines[k]) else "-"
+                    out.append(f"{name}{sep}{k + 1}{sep} {lines[k].strip()[:300]}")
+                shown = hi
+            if nmatch >= cap:
+                out.append(f"... (stopped at {cap} matches)")
                 break
         note = "\n(GREP skips Office/PDF files; use PY to search those)"
-        return True, (f"{len(out)} match(es) in {nfiles} file(s)\n" + "\n".join(out) if out else "no matches") + note
+        return True, (f"{nmatch} match(es) in {nfiles} file(s)\n" + "\n".join(out) if out else "no matches") + note
 
     def do_write(self, a, rec):
         full = self.ws.resolve(a.path)
@@ -873,10 +916,13 @@ class Runner:
         handlers = {"READ": self.do_read, "LIST": self.do_list, "GLOB": self.do_glob, "GREP": self.do_grep,
                     "WRITE": self.do_write, "EDIT": self.do_edit, "DELETE": self.do_delete,
                     "ATTACH": self.do_attach, "PS": self.do_ps, "PY": self.do_py, "SKILL": self.do_skill}
-        blocks, failed_at = [], None
+        keep_going = getattr(actions, "keep_going", False)
+        blocks, failed = [], []
         for i, a in enumerate(actions, 1):
-            if failed_at:
-                blocks.append(f"[{i}] {a.label()}  -> SKIPPED (action {failed_at} failed)")
+            # after a failure, read-only actions still run (they can't depend on a change that didn't
+            # happen); changes and scripts are skipped unless the block says keep_going=true
+            if failed and not keep_going and a.kind not in READ_ONLY:
+                blocks.append(f"[{i}] {a.label()}  -> SKIPPED (action {failed[0]} failed)")
                 continue
             if progress:
                 progress(f"Running {i}/{len(actions)}: {a.label()}")
@@ -887,20 +933,23 @@ class Runner:
             except Exception as e:  # unexpected: report it to the AI rather than crash
                 ok, out = False, f"{type(e).__name__}: {e}"
             status = "ok" if ok else "FAILED"
-            limit = 45000 if a.kind == "SKILL" else self.s.max_output_chars
+            limit = (45000 if a.kind == "SKILL" else 30000 if a.kind == "READ" and not a.path
+                     else self.s.max_output_chars)
             blocks.append(f"[{i}] {a.label()}  -> {status}\n{truncate(out, limit)}")
             if not ok:
-                failed_at = i
+                failed.append(i)
         rec.persist()
         prune_snapshots(self.ws)
-        ran = (failed_at or len(actions))
-        summary = (f"{ran}/{len(actions)} actions ran" + (f", action {failed_at} failed" if failed_at else ", all ok"))
+        ran = len(actions) - sum(1 for b in blocks if "  -> SKIPPED (" in b)
+        what = (f"action {failed[0]} failed" if len(failed) == 1
+                else f"actions {', '.join(map(str, failed))} failed" if failed else "all ok")
+        summary = f"{ran}/{len(actions)} actions ran, {what}"
         text = (f"{MARKER} RESULTS (turn {turn}: {summary})\n\n" + "\n\n".join(blocks)
                 + "\n\n### END RESULTS: continue with the next @@ACTIONS block, or, if the task is done, "
                   "reply to the user with a summary and no block.")
         text = truncate(text, self.s.max_total_chars)
         self._log(turn, actions, text)
-        return text, rec, failed_at is None
+        return text, rec, not failed
 
     def _log(self, turn, actions, results):
         with open(self.ws.meta / "log.md", "a", encoding="utf-8") as f:

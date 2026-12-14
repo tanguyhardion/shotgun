@@ -11,9 +11,9 @@ export const api = {
     if (params.has("pending")) setTimeout(() => api.load_text("x"), 50);
     if (params.has("results")) setTimeout(() => emit("output", { title: "Turn 7", kind: "turn", ok: true, turn: 7, text: data.result, time: now() }), 50);
     return { workspace: params.has("nows") ? null : { name: "quarterly-report", path: "C:\\Users\\me\\Documents\\quarterly-report", parent: "" },
-             mode: 0, watch: true, theme: params.get("theme") || "light" };
+             mode: 0, back: 0, watch: true, theme: params.get("theme") || "light" };
   },
-  async set_mode() {}, async set_watch() {},
+  async set_mode() {}, async set_back() {}, async set_watch() {},
   async set_theme(t) { return t; },
   async choose_workspace() { return { name: "quarterly-report", path: "C:\\Users\\me\\Documents\\quarterly-report" }; },
   async open_workspace() {},

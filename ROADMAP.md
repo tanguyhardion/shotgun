@@ -5,9 +5,9 @@ Goal: make working through Sidecar feel like Claude Code. The biggest gap isn't 
 Tick items here as they ship.
 
 ## 1. Fewer round trips (biggest win)
-- [ ] **Auto-paste back.** Sidecar already switches back to the chat after a run. Optionally also paste (Ctrl+V), and optionally send (Enter). With auto-run for read-only turns, exploration runs hands-free.
-- [ ] **Keep going after a failure.** `@@ACTIONS keep_going=true` runs the remaining actions instead of skipping them, so one failed READ doesn't cost a turn.
-- [ ] **Bigger read turns.** `READ` takes several paths at once; `GREP` shows context lines around each match (like `-C`).
+- [x] **Auto-paste back.** Sidecar switches back to the chat after a run; the Results setting (Copy / Paste / Paste + send) also pastes, or pastes and sends. With Auto all, the loop runs hands-free.
+- [x] **Keep going after a failure.** After a failure, read-only actions still run; `@@ACTIONS keep_going=true` runs everything else too, so one failed READ doesn't cost a turn.
+- [x] **Bigger read turns.** `READ pattern="..."` reads every matching file in one action (several READ lines already worked); `GREP context=N` shows lines around each match.
 
 ## 2. What Claude Code has that the agent lacks
 - [ ] **Project memory.** A `SIDECAR.md` in the workspace, added to the session message automatically; the agent updates it with `EDIT`. (CLAUDE.md)
