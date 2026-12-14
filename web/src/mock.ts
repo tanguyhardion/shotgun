@@ -1,0 +1,51 @@
+// Fake api for working on the design in a browser: open index.html?mock
+// (add &pending, &results, &nows, &theme=dark). mock_data.json holds real core output.
+import data from './mock_data.json'
+import { receive, type Action, type Api, type Theme } from './store'
+
+const emit = (event: string, d: unknown) => receive({ event, data: d })
+const now = () => new Date().toTimeString().slice(0, 5)
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const params = new URLSearchParams(location.search)
+const ws = { name: 'quarterly-report', path: 'C:\\Users\\me\\Documents\\quarterly-report' }
+const actions = data.actions as Action[]
+const turn = () => ({ title: 'Turn 8', kind: 'turn', ok: true, turn: 8, text: data.result, time: now() })
+const note = (title: string, kind: string, text: string) => emit('output', { title, kind, ok: true, text, time: now() })
+
+export const api: Api = {
+  async init() {
+    if (params.has('pending')) setTimeout(() => api.load_text('x'), 50)
+    if (params.has('results')) setTimeout(() => emit('output', turn()), 50)
+    return { workspace: params.has('nows') ? null : ws, mode: 0, back: 0, watch: true,
+             theme: (params.get('theme') || 'light') as Theme }
+  },
+  async set_mode() {},
+  async set_back() {},
+  async set_watch() {},
+  async set_theme(t) { return t },
+  async choose_workspace() { return ws },
+  async open_workspace() {},
+  async read_clipboard() { emit('status', { msg: 'No @@ACTIONS block on the clipboard.', kind: 'idle' }) },
+  async load_text() {
+    emit('pending', { actions, turn: 8 })
+    emit('status', { msg: `${actions.length} actions to review. Run with Ctrl+Enter, or reject.`, kind: 'ready' })
+  },
+  async run() {
+    emit('running', { turn: 8 })
+    for (let i = 0; i < actions.length; i++) {
+      emit('progress', { i })
+      emit('status', { msg: `Running ${i + 1}/${actions.length}`, kind: 'busy' })
+      await wait(600)
+    }
+    emit('output', turn())
+    emit('status', { msg: 'Done: results are on the clipboard. Paste them into the AI chat.', kind: 'ok' })
+  },
+  async reject(fb) { note('Rejected', 'reject', "### SIDECAR RESULTS (nothing ran)\n\nThe user REJECTED this action block.\nUser's feedback: " + fb) },
+  async undo() { note('Undid turn 7', 'undo', '### SIDECAR NOTE: the user undid turn 7.') },
+  async copy_instructions() { note('Agent instructions v1a2b3c', 'instructions', '### SIDECAR INSTRUCTIONS (v1a2b3c)') },
+  async copy_session() { note('Session', 'prompt', '### SIDECAR SESSION') },
+  async copy_map() { note('Workspace map', 'context', '### SIDECAR CONTEXT: workspace map') },
+  async copy_text() {},
+  async pick_files() { return [{ path: 'C:\\Users\\me\\Downloads\\sales.xlsx', name: 'sales.xlsx', inside: false, exists: true }] },
+  async share_files() {},
+}

@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sidecar</title>
+<!-- Fixes the CSS layer order. The glass components add `@layer components` styles to the top of
+     the head, which would otherwise rank them (and ours) under Tailwind's reset. The data-*
+     attributes make React add its styles after this one. -->
+<style data-href="layers" data-precedence="layers">@layer theme, base, components, utilities;</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

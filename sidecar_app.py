@@ -33,7 +33,7 @@ CONFIG = Path.home() / ".sidecar_app.json"
 MODES = ["Ask every turn", "Auto-run read-only turns", "Auto-run everything"]   # stored in the config
 BACK = ["copy", "paste", "send"]    # what happens to results in the chat: nothing, Ctrl+V, Ctrl+V then Enter
 CHANGE_KINDS = {"WRITE", "EDIT", "ATTACH"}      # everything else that isn't read-only runs code or deletes
-BG = {"dark": "#141413", "light": "#F7F7F4"}    # window background before the page paints
+BG = {"dark": "#08090A", "light": "#FBFBFC"}    # window background before the page paints
 
 
 def _hash(s: str) -> str:
@@ -663,8 +663,8 @@ def main():
             pass
     window.events.shown += shown
     threading.Thread(target=api._watch, daemon=True).start()
-    webview.start(gui="edgechromium", debug="--debug" in sys.argv, private_mode=False,
-                  storage_path=str(Path.home() / ".sidecar_webview"))
+    # private mode: a persistent web cache kept showing the previous page after ui/ was rebuilt
+    webview.start(gui="edgechromium", debug="--debug" in sys.argv, private_mode=True)
 
 
 if __name__ == "__main__":

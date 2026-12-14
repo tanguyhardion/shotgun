@@ -73,7 +73,8 @@ Actions run in order. When one fails, the rest are skipped, and the results tell
 
 ## Files
 - `sidecar_app.py`: the window: pywebview plus the bridge between the page and the core
-- `ui/`: the page (`index.html`, `app.css`, `app.js`). `ui/mock.js` and `ui/mock_data.json` let you work on the design in a browser without Python: serve `ui/` (`python -m http.server -d ui`) and open `index.html?mock` (add `&pending`, `&results`, `&theme=dark`).
+- `web/`: the page's source (React, built with Vite), using [Liquid Glass UI](https://liquidglass.onemorethink.dev) components. To change the interface you need Node.js: `cd web`, `npm ci`, then `npm run build`, which rewrites `ui/`.
+- `ui/`: the built page the app loads. Running Sidecar needs no Node.js. To see it in a browser with sample data, serve `ui/` (`python -m http.server -d ui`) and open `index.html?mock` (add `&pending`, `&results`, `&theme=dark`).
 - `sidecar_app_tk.py`: the basic Tkinter window, used when pywebview isn't installed
 - `sidecar_core.py`: parser, actions, snapshots and results (no GUI; tested by `test_core.py`)
 - `prompt_template.md`: the session prompt. Edit it to change how the AI behaves.

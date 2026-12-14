@@ -11,3 +11,6 @@ skills/
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# UI build tools (the built page in ui/ is committed)
+web/node_modules/

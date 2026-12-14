@@ -1,0 +1,88 @@
+// What a turn returned, or the note that was put on the clipboard.
+import { GlassButton } from '@/components/liquid-glass'
+
+import { Icon } from '../icons'
+import { parseResults, plural, type ResultBlock } from '../results'
+import { cmd, useStore } from '../store'
+
+const NOTE: Record<string, string> = {
+  prompt: 'Paste it into a new chat with your agent, then add your task.',
+  instructions: "Paste them into your AI agent's instructions and save the agent.",
+  reject: 'Paste it so the AI can change its plan.',
+  undo: 'Paste it so the AI knows the files changed back.',
+  error: 'Paste it: it tells the AI what to fix.',
+  context: 'Paste it into the chat (or attach the files there directly).',
+}
+const TITLE: Record<string, string> = { reject: 'Rejected: nothing ran', error: "The AI's block was malformed" }
+
+export function Results() {
+  const { shown: o } = useStore()
+  if (!o) return null
+  const turn = o.kind === 'turn' ? parseResults(o.text) : null
+  let title = TITLE[o.kind] ?? o.title
+  let lead = 'On your clipboard.'
+  let text = NOTE[o.kind] ?? 'Paste it into the AI chat.'
+  if (turn) {
+    const failed = turn.blocks.filter((b) => b.status === 'FAILED').length
+    const stopped = turn.blocks.some((b) => b.status.startsWith('SKIPPED'))
+    title = `Turn ${o.turn} ` + (o.ok ? 'ran cleanly' : stopped ? 'stopped at a failure' : 'had a failure')
+    lead = 'Results are on your clipboard.'
+    text = o.ok ? 'Paste them into the AI chat to continue.'
+      : `Paste them into the chat: the AI sees why ${failed === 1 ? 'it' : 'they'} failed and can fix it.`
+  }
+  const tone = o.kind === 'error' || (turn && !o.ok) ? 'bad' : turn ? 'good' : 'neutral'
+  const head = turn && /\(turn \d+: (.*)\)\s*$/.exec(turn.head)?.[1]
+
+  return (
+    <section className="view">
+      <header className="view-head">
+        <div>
+          <h1>{title}</h1>
+          <p className="view-sub">{o.time}{head ? `, ${head}` : ''}</p>
+        </div>
+        <div className="head-actions">
+          <GlassButton icon={<Icon name="copy" />} iconPosition="start" onClick={() => void cmd.copyAgain()}>Copy again</GlassButton>
+          <GlassButton className="w-10 !px-0" aria-label="Back to waiting" title="Back to waiting" onClick={cmd.closeOutput}>
+            <Icon name="x" />
+          </GlassButton>
+        </div>
+      </header>
+      <div className={`callout ${tone}`}>
+        <Icon name="chat" />
+        <div><b>{lead}</b> <span>{text}</span></div>
+      </div>
+      <div className="output" key={o.time + o.title + o.text.length}>
+        {turn ? (
+          <>
+            {turn.blocks.map((b) => <Block key={b.n} b={b} open={turn.blocks.length <= 3} />)}
+            {turn.foot && <p className="res-foot">{turn.foot}</p>}
+          </>
+        ) : <pre className="raw">{o.text}</pre>}
+      </div>
+    </section>
+  )
+}
+
+function Block({ b, open }: { b: ResultBlock; open: boolean }) {
+  const state = b.status === 'ok' ? 'ok' : b.status === 'FAILED' ? 'failed' : 'skipped'
+  const lines = b.out ? b.out.split('\n') : []
+  const diff = /^(EDIT|WRITE)\b/.test(b.label)
+  return (
+    <details className={`res ${state}`} open={state === 'failed' || open}>
+      <summary>
+        <span className="st"><Icon name={state === 'ok' ? 'check' : state === 'failed' ? 'x' : 'skip'} /></span>
+        <span className="lbl" title={b.label}>{`${b.n}  ${b.label}`}</span>
+        <span className="meta">{state === 'skipped' ? 'skipped' : lines.length ? plural(lines.length, 'line') : 'no output'}</span>
+        <Icon name="chev" className="chev" />
+      </summary>
+      {b.out && (
+        <pre>
+          {!diff ? b.out : lines.map((l, i) => {
+            const cls = /^\+(?!\+\+)/.test(l) ? 'o-add' : /^-(?!--)/.test(l) ? 'o-del' : /^@@/.test(l) ? 'o-hunk' : ''
+            return cls ? <span key={i} className={cls}>{l + '\n'}</span> : l + '\n'
+          })}
+        </pre>
+      )}
+    </details>
+  )
+}

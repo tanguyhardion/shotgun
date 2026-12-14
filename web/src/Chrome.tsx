@@ -1,0 +1,152 @@
+// The frame around the views: top bar, sidebar, status bar.
+import { GlassButton, GlassTabs } from '@/components/liquid-glass'
+import { Switch } from '@/components/liquid-glass/controls/Switch'
+import {
+  GlassDropdownMenu, GlassDropdownMenuContent, GlassDropdownMenuItem, GlassDropdownMenuTrigger,
+} from '@/components/liquid-glass/glass-dropdown-menu'
+
+import { Icon, Mark, type IconName } from './icons'
+import { parseResults, plural } from './results'
+import { cmd, useStore } from './store'
+
+const tip = (label: string, title: string) => <span title={title}>{label}</span>
+const MODES = [
+  { value: '0', label: tip('Ask', 'Review every turn before it runs') },
+  { value: '1', label: tip('Auto read-only', 'Turns that only read run on their own; anything else waits for you') },
+  { value: '2', label: tip('Auto all', "Every turn runs as soon as it's copied, scripts included") },
+]
+const BACK = [
+  { value: '0', label: tip('Copy', 'Results go on the clipboard and Sidecar switches back to the chat; you paste them') },
+  { value: '1', label: tip('Paste', "Sidecar also pastes them into the chat's message box; you press Enter") },
+  { value: '2', label: tip('Send', 'Sidecar pastes and sends them, so the AI carries on by itself. With Auto all, the loop runs hands-free') },
+]
+const BACK_HINT = [
+  'Results go on the clipboard. You paste them.',
+  'Sidecar pastes the results. You press Enter.',
+  'Sidecar pastes and sends the results.',
+]
+const risky = 'bg-rose-100 dark:bg-rose-950'
+
+export function TopBar() {
+  const s = useStore()
+  return (
+    <header className="topbar">
+      <div className="brand"><Mark /><span>Sidecar</span></div>
+
+      {s.ws ? (
+        <GlassDropdownMenu>
+          <GlassDropdownMenuTrigger className="ws-trigger" title={`Workspace: ${s.ws.path}\nThe AI can only touch files inside it.`}>
+            <Icon name="folder" />
+            <span className="truncate">{s.ws.name}</span>
+            <Icon name="chev" />
+          </GlassDropdownMenuTrigger>
+          <GlassDropdownMenuContent align="start">
+            <GlassDropdownMenuItem onSelect={() => void cmd.chooseWs()}><Icon name="folder" />Change folder…</GlassDropdownMenuItem>
+            <GlassDropdownMenuItem onSelect={cmd.openWs}><Icon name="open" />Open in Explorer</GlassDropdownMenuItem>
+          </GlassDropdownMenuContent>
+        </GlassDropdownMenu>
+      ) : <span />}
+
+      <GlassTabs
+        aria-label="Approval mode"
+        className="approval"
+        value={String(s.mode)}
+        onValueChange={(v) => cmd.setMode(Number(v))}
+        options={MODES}
+        highlightClassName={s.mode === 2 ? risky : undefined}
+      />
+
+      <div className="topbar-end">
+        <span className="watch" title="Pick up @@ACTIONS blocks from the clipboard">
+          <Switch size="sm" label="Watch clipboard" labelSide="left" checked={s.watch} onChange={cmd.setWatch} color="#1f9d63" />
+        </span>
+        <GlassButton className="w-10 !px-0" aria-label="Switch light or dark" title="Switch light / dark" onClick={() => void cmd.toggleTheme()}>
+          <Icon name={s.theme === 'dark' ? 'sun' : 'moon'} />
+        </GlassButton>
+      </div>
+    </header>
+  )
+}
+
+const KIND_ICON: Record<string, IconName> = { reject: 'x', undo: 'undo', error: 'alert' }
+
+export function Sidebar() {
+  const s = useStore()
+  const off = !s.ws
+  return (
+    <aside className="sidebar">
+      <section className="side-section">
+        <GlassButton material="tinted" size="lg" className="w-full bg-(--fill) text-white" disabled={off} onClick={cmd.prompt}
+          icon={<Icon name="copy" />} iconPosition="start">
+          Copy session
+        </GlassButton>
+        <p className="side-hint">Paste it into a new chat with your agent, then add your task.</p>
+        <nav className="side-nav">
+          <button onClick={cmd.instructions} title="Paste them into your AI agent's instructions once, and again when Sidecar says they're out of date">
+            <Icon name="chat" />Copy agent instructions
+          </button>
+          <button disabled={off} onClick={() => void cmd.share()}><Icon name="files" />Share files…</button>
+          <button disabled={off} onClick={cmd.map}><Icon name="map" />Copy workspace map</button>
+          <button disabled={off} onClick={() => void cmd.undo()}><Icon name="undo" />Undo last turn</button>
+        </nav>
+      </section>
+
+      <section className="side-section">
+        <h2 className="side-title">After a run</h2>
+        <GlassTabs
+          aria-label="What Sidecar does with results"
+          value={String(s.back)}
+          onValueChange={(v) => cmd.setBack(Number(v))}
+          options={BACK}
+          highlightClassName={s.back === 2 ? risky : undefined}
+        />
+        <p className="side-hint">{BACK_HINT[s.back]}</p>
+      </section>
+
+      <section className="side-section grow">
+        <h2 className="side-title">Activity</h2>
+        {s.history.length === 0 ? (
+          <p className="side-hint">Turns and notes for the AI will show up here.</p>
+        ) : (
+          <ol className="history">
+            {s.history.map((o, i) => {
+              let icon = KIND_ICON[o.kind] ?? 'copy', tone = 'muted', sub = 'Copied'
+              if (o.kind === 'turn') {
+                const { blocks } = parseResults(o.text)
+                const fail = blocks.find((b) => b.status === 'FAILED')
+                icon = o.ok ? 'check' : 'x'
+                tone = o.ok ? 'ok' : 'bad'
+                sub = fail ? `Failed at ${fail.n}: ${fail.label}` : plural(blocks.length, 'action') + ' ran'
+              } else if (o.kind === 'error') {
+                tone = 'bad'
+                sub = 'Error message for the AI'
+              } else if (o.kind === 'reject') sub = 'Note for the AI'
+              else if (o.kind === 'undo') sub = 'Files restored'
+              return (
+                <li key={s.history.length - i}>
+                  <button className={o === s.shown && s.view === 'output' ? 'active' : ''} onClick={() => cmd.showOutput(o)}>
+                    <Icon name={icon} className={tone} />
+                    <span className="h-title">{o.title}</span>
+                    <span className="h-time">{o.time}</span>
+                    <span className="h-sub">{sub}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ol>
+        )}
+      </section>
+    </aside>
+  )
+}
+
+export function StatusBar() {
+  const { status } = useStore()
+  return (
+    <footer className="statusbar">
+      <span className={`status-dot ${status.kind}`} />
+      <span className="status-msg" role="status">{status.msg}</span>
+      {status.kind === 'busy' && <div className="status-progress"><span /></div>}
+    </footer>
+  )
+}

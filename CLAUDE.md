@@ -5,7 +5,9 @@ A Windows desktop app that lets a **web-only AI** (no API, no desktop client) wo
 ## Layout
 - `sidecar_core.py`: all logic, no GUI. Parser (`parse`), `Workspace` (path guard, scans), `Runner` (one `do_<action>` per action), `TurnRecord` (backups and undo), text extraction for READ (`extract_lines`), session prompt and context builders.
 - `sidecar_app.py`: the window, via pywebview (WebView2). `Api` holds the state and is the bridge: its public methods are callable from JS (`window.pywebview.api.*`); Python pushes events to the page with `Api._emit(event, data)` → `window.sidecar.receive`. Also: Win32 clipboard through ctypes (`Clipboard`), window focus (`Focus`: a copied block that needs review takes the keyboard; once Sidecar's answer is on the clipboard, focus goes back to the window the block was copied from, and the Results setting `back` can paste it there with Ctrl+V, or paste and send with Enter), the clipboard watcher thread (polls `GetClipboardSequenceNumber`), `describe()` (an action as the page shows it), and the worker thread that runs turns.
-- `ui/`: the page. `index.html` (markup + inline SVG icons), `app.css` (design tokens for light/dark at the top), `app.js` (state, views: setup / idle / review / output, modals, event handlers). `mock.js` + `mock_data.json`: a fake api for designing in a browser (`index.html?mock`).
+- `web/`: the page's source, in React + TypeScript + Tailwind, built by Vite. It follows https://liquidglass.onemorethink.dev: `src/store.ts` (state, the events from Python, the commands back), `src/views/` (setup and waiting, review, results), `src/Chrome.tsx` (top bar, sidebar, status bar), `src/Dialogs.tsx`, `src/app.css` (color tokens for light and dark at the top). `src/mock.ts` + `src/mock_data.json`: a fake api for designing in a browser (`index.html?mock`).
+- `web/src/components/liquid-glass/`: the Liquid Glass UI components (MIT), copied verbatim from the registry. Don't edit them; re-fetch them. Glass is for controls only; panels are plain elements.
+- `ui/`: **build output** of `web/`, committed so the app needs no Node.js. Never edit it by hand: change `web/` and rebuild.
 - `sidecar_app_tk.py`: the old Tkinter window, run when pywebview is missing. Kept working but not extended.
 - `prompt_template.md`: the AI's instructions, with nothing specific to a workspace or a machine, so users can save them once as a web AI's agent/project instructions (`build_instructions`). Placeholders: `{{SKILLS}}`, `{{VERSION}}` (a hash of the rendered text, so it changes with the template or skills). The per-chat part (workspace path, `detect_environment`, `workspace_map`) is the session header built in code (`build_session_header`). The window only offers the agent flow (Copy agent instructions once, Copy session per chat); `build_session_prompt` (both in one message) is left for the Tk fallback only. Anything that depends on the workspace or the machine goes in the header, never the template. The app records the version last copied as agent instructions (`agent_version` in the config) and warns on **Copy session** when it no longer matches.
 - `skills/`: Anthropic's document skills (docx, xlsx, pptx, pdf; Apache 2.0), fetched by `get_skills.ps1`. Third-party content: don't edit it, re-fetch it.
@@ -13,6 +15,7 @@ A Windows desktop app that lets a **web-only AI** (no API, no desktop client) wo
 
 ## Commands
 ```powershell
+cd web; npm ci; npm run build              # type-check the page and rebuild ui/ (needs Node.js)
 .\setup.cmd                                # create .venv if missing, install both requirements, fetch skills if missing, launch
 python -m pip install -r requirements.txt  # pywebview, for the window
 python sidecar_app.py                      # run the app (--debug opens the WebView devtools)
@@ -24,18 +27,19 @@ Run the tests both with and without the optional libraries installed. Code paths
 
 ## Git
 - Repository: https://github.com/tanguyhardion/sidecar (private), branch `main`.
-- **After every successful change, commit and push straight to `main` without asking first.** Successful means the tests pass (with and without the optional libraries) and, for UI changes, the page checks out. No feature branches or pull requests. Don't push a change whose tests fail: fix it first, or tell the user.
+- **Never commit or push until the user has approved it.** When a change is ready (tests pass with and without the optional libraries and, for UI changes, `ui/` is rebuilt and the page checks out), report it and wait. Once approved, commit straight to `main`: no feature branches or pull requests.
 
 ## Rules
-- **The core uses only the standard library; the window adds only pywebview.** `sidecar_app.py` imports `webview` lazily in `main()` and falls back to `sidecar_app_tk.py`, so the rest of it stays importable and testable without it. No JS frameworks or CDNs in `ui/`: plain HTML/CSS/JS, works offline. Office and PDF libraries are optional: import them lazily behind `importlib.util.find_spec`, with a fallback or a clear "pip install X" error.
+- **The core uses only the standard library; running the window adds only pywebview.** `sidecar_app.py` imports `webview` lazily in `main()` and falls back to `sidecar_app_tk.py`, so the rest of it stays importable and testable without it. The page must work offline: bundle fonts and libraries, no CDNs. Node.js is a build tool only, never needed to run the app. Keep `@ui-sdk/*` pinned (it's beta). Office and PDF libraries are optional: import them lazily behind `importlib.util.find_spec`, with a fallback or a clear "pip install X" error.
 - **A protocol change touches three places together:** the parser and handlers in `sidecar_core.py`, the action docs in `prompt_template.md`, and tests. The AI only knows what the prompt says.
 - **Action failures go back to the AI as text,** never as crashes. Handlers raise `ActionError` with a helpful message (hints for EDIT mismatches, "did you mean" for missing paths). `run_turn` turns any exception into a FAILED block and skips the remaining actions.
 - **Results must stay compact,** because they're pasted into a chat with limited context. Use `truncate()` and keep any new output small.
+- **Page CSS goes inside `@layer`**, and the layer order is fixed by the `<style>` in `web/index.html`: unlayered rules would override the glass components' classes.
 - **Anything Sidecar puts on the clipboard starts with `MARKER` (`### SIDECAR`).** The clipboard watcher ignores text starting with it, which is what stops Sidecar from re-parsing its own results or the instructions, since both contain `@@ACTIONS` examples. Keep that prefix on any new clipboard output.
 - **File actions are confined to the workspace** and can't touch `.sidecar/` (`Workspace.resolve`). PS and PY scripts are NOT confined; approval is the safeguard. Don't weaken the path guard.
 - **Anything that changes files must be undoable:** call `rec.save(path)` before modifying, or `rec.before_script()` before running a script.
 - **The GUI never blocks:** turns run in a worker thread; pywebview runs each JS→Python call in its own thread. The page updates only through `_emit` events, and `Api` attributes that aren't for the page must start with `_` (pywebview exposes public attributes to JS).
-- **A new action kind or result format also touches the page:** `KIND_ICON`/`describe()` for previews, and `parseResults()` in `app.js`, which reads the `[n] LABEL  -> ok|FAILED|SKIPPED` lines of the results message.
+- **A new action kind or result format also touches the page:** `describe()` and `KIND_ICON` (`web/src/views/Review.tsx`) for previews, and `parseResults()` (`web/src/results.ts`), which reads the `[n] LABEL  -> ok|FAILED|SKIPPED` lines of the results message.
 
 ## Target machine
 A locked-down work laptop: Microsoft Office is installed, only pip packages can be installed (no installers, winget, npm or Node.js), and the network may block downloads. The prompt steers the AI to the Python libraries for editing closed Office files and to Office through COM (win32com or PowerShell) for recalculating, exporting to PDF, converting legacy formats and editing files open in Office. LibreOffice is only a fallback when it's present and Office isn't. `find_office()` reports the Office apps in the session header.

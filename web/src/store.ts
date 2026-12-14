@@ -1,0 +1,245 @@
+// The page's state, the events Python pushes into it, and the commands it sends back.
+import { useSyncExternalStore } from 'react'
+
+import { toast } from '@/components/liquid-glass/glass-toast'
+
+export type Workspace = { name: string; path: string }
+export type Action = {
+  kind: string
+  target: string
+  label: string
+  head: string
+  group: 'read' | 'change' | 'risky'
+  mode: string
+  body: string
+  stats?: string
+  fails?: boolean
+}
+export type Output = { title: string; kind: string; ok: boolean; turn?: number; text: string; time: string }
+export type PickedFile = { path: string; name: string; inside: boolean; exists: boolean }
+export type Theme = 'light' | 'dark'
+
+export type Api = {
+  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; watch: boolean; theme: Theme }>
+  set_mode(mode: number): Promise<unknown>
+  set_back(back: number): Promise<unknown>
+  set_watch(watch: boolean): Promise<unknown>
+  set_theme(theme: Theme): Promise<Theme>
+  choose_workspace(): Promise<Workspace | null>
+  open_workspace(): Promise<unknown>
+  read_clipboard(): Promise<unknown>
+  load_text(text: string): Promise<unknown>
+  run(): Promise<unknown>
+  reject(feedback: string): Promise<unknown>
+  undo(): Promise<unknown>
+  copy_instructions(): Promise<unknown>
+  copy_session(): Promise<unknown>
+  copy_map(): Promise<unknown>
+  copy_text(text: string): Promise<unknown>
+  pick_files(): Promise<PickedFile[] | null>
+  share_files(paths: string[]): Promise<unknown>
+}
+
+export type ModalRequest = {
+  title: string
+  text?: string
+  ok: string
+  danger?: boolean
+  wide?: boolean
+  /** A text box; the dialog resolves to its contents. */
+  input?: { placeholder: string }
+  /** Checkboxes, all ticked; the dialog resolves to the ticked paths. */
+  files?: PickedFile[]
+  resolve: (value: string | string[] | true | null) => void
+}
+
+export type State = {
+  ready: boolean
+  ws: Workspace | null
+  view: 'setup' | 'idle' | 'review' | 'output'
+  pending: { actions: Action[]; turn?: number } | null
+  /** Changes with every new block, so lists and the run control start over. */
+  block: number
+  sel: number
+  running: boolean
+  /** Index of the action now running; null before a turn starts. */
+  at: number | null
+  history: Output[]
+  shown: Output | null
+  watch: boolean
+  mode: number
+  back: number
+  theme: Theme
+  status: { msg: string; kind: string }
+  modal: ModalRequest | null
+}
+
+let state: State = {
+  ready: false, ws: null, view: 'idle', pending: null, block: 0, sel: 0, running: false, at: null,
+  history: [], shown: null, watch: true, mode: 0, back: 0, theme: 'dark',
+  status: { msg: 'Starting…', kind: 'idle' }, modal: null,
+}
+const listeners = new Set<() => void>()
+const set = (patch: Partial<State>) => {
+  state = { ...state, ...patch }
+  listeners.forEach((l) => l())
+}
+const subscribe = (listener: () => void) => {
+  listeners.add(listener)
+  return () => void listeners.delete(listener)
+}
+export const useStore = () => useSyncExternalStore(subscribe, () => state)
+export const getState = () => state
+
+let api: Api
+
+/** Changes the theme with a cross-fade from the old colors to the new ones. */
+function switchTheme(theme: Theme) {
+  // Windows "Animation effects" off: change at once
+  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return applyTheme(theme)
+  const root = document.documentElement
+  root.classList.add('switching')     // no per-element transitions underneath
+  const transition = document.startViewTransition(() => applyTheme(theme))
+  void transition.finished.finally(() => root.classList.remove('switching'))
+}
+
+/** Goes to whichever view the state calls for. */
+const home = (patch: Partial<State> = {}) => {
+  const next = { ...state, ...patch }
+  set({ ...patch, view: !next.ws ? 'setup' : next.pending ? 'review' : 'idle' })
+}
+
+function applyTheme(theme: Theme) {
+  document.documentElement.dataset.theme = theme
+  set({ theme })
+}
+
+export async function boot(bridge: Api) {
+  api = bridge
+  const st = await api.init()
+  applyTheme(st.theme)
+  home({
+    ready: true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, watch: st.watch,
+    status: {
+      msg: st.workspace ? 'Ready. Copy the session to start a chat, or copy an @@ACTIONS block.'
+                        : 'Choose a workspace folder to start.',
+      kind: 'ready',
+    },
+  })
+}
+
+/* ------------------------------------------------------------------ events from Python */
+const handlers: Record<string, (d: never) => void> = {
+  status: (d: { msg: string; kind: string }) => set({ status: d }),
+  need_workspace: () => { if (!state.ws) set({ view: 'setup' }) },
+  pending: (d: { actions: Action[]; turn?: number }) =>
+    set({ pending: d, block: state.block + 1, sel: 0, running: false, at: null, view: 'review' }),
+  running: (d: { turn: number }) => {
+    if (state.pending) set({ running: true, at: 0, sel: 0, pending: { ...state.pending, turn: d.turn } })
+  },
+  progress: (d: { i?: number | null }) => {
+    if (state.pending && d.i != null && d.i >= 0) set({ at: d.i, sel: Math.min(d.i, state.pending.actions.length - 1) })
+  },
+  output: (o: Output) => {
+    const setup: Record<string, string> = { instructions: 'Agent instructions copied', prompt: 'Session copied' }
+    if (o.kind in setup || o.kind === 'context') {   // setup copies aren't part of the chat's activity
+      toast(setup[o.kind] || o.title + ' copied')
+      return
+    }
+    const done = o.kind === 'turn' || o.kind === 'reject'
+    set({
+      ...(done ? { pending: null, running: false, at: null } : {}),
+      history: [o, ...state.history].slice(0, 60),
+      shown: o,
+      view: 'output',
+    })
+    toast(o.kind === 'turn' ? 'Results copied to clipboard' : 'Copied to clipboard')
+  },
+}
+export const receive = ({ event, data }: { event: string; data: unknown }) => handlers[event]?.(data as never)
+
+/* ------------------------------------------------------------------ commands */
+const ask = (request: Omit<ModalRequest, 'resolve'>) =>
+  new Promise<string | string[] | true | null>((resolve) => {
+    set({
+      modal: {
+        ...request,
+        resolve: (value) => {
+          set({ modal: null })
+          resolve(value)
+        },
+      },
+    })
+  })
+
+export const cmd = {
+  async chooseWs() {
+    const ws = await api.choose_workspace()
+    if (ws) home({ ws })
+  },
+  openWs: () => void api.open_workspace(),
+  prompt: () => void api.copy_session(),
+  instructions: () => void api.copy_instructions(),
+  map: () => void api.copy_map(),
+  readClipboard: () => void api.read_clipboard(),
+  async undo() {
+    const ok = await ask({
+      title: 'Undo the last turn?',
+      text: 'Sidecar restores the files that turn changed. Files it created move to .sidecar\\trash. A note for the AI goes on your clipboard.',
+      ok: 'Undo turn', danger: true,
+    })
+    if (ok) await api.undo()
+  },
+  async share() {
+    const files = await api.pick_files()
+    if (!files?.length) return
+    const outside = files.filter((f) => !f.inside)
+    let chosen = files.filter((f) => f.inside).map((f) => f.path)
+    if (outside.length) {
+      const picked = await ask({
+        title: outside.length === 1 ? 'This file is outside the workspace' : 'These files are outside the workspace',
+        text: 'The AI can only work on files inside the workspace. Copy the checked ones in first?',
+        files: outside, ok: 'Copy in and share',
+      })
+      if (picked === null) return
+      chosen = chosen.concat(picked as string[])
+    }
+    if (chosen.length) await api.share_files(chosen)
+  },
+  async paste() {
+    const text = await ask({
+      title: 'Paste an action block', text: "Paste the AI's whole reply or just its @@ACTIONS block.",
+      ok: 'Load block', wide: true,
+      input: { placeholder: '@@ACTIONS\n@@READ path="notes.md"\n@@DONE' },
+    })
+    if (typeof text === 'string' && text.trim()) await api.load_text(text)
+  },
+  async run() {
+    if (!state.pending || state.running || state.view !== 'review') return
+    await api.run()
+  },
+  async reject() {
+    if (!state.pending || state.running) return
+    const feedback = await ask({
+      title: 'Reject this block', text: 'Tell the AI why, so it can try something else. Optional.', ok: 'Reject',
+      input: { placeholder: "e.g. Don't touch the original file; write a copy instead." },
+    })
+    if (typeof feedback !== 'string') return
+    await api.reject(feedback)
+    set({ pending: null })
+  },
+  async copyAgain() {
+    if (!state.shown) return
+    await api.copy_text(state.shown.text)
+    toast('Copied to clipboard')
+  },
+  select(i: number) {
+    if (state.pending) set({ sel: Math.max(0, Math.min(i, state.pending.actions.length - 1)) })
+  },
+  showOutput: (o: Output) => set({ shown: o, view: 'output' }),
+  closeOutput: () => home(),
+  setMode(mode: number) { set({ mode }); void api.set_mode(mode) },
+  setBack(back: number) { set({ back }); void api.set_back(back) },
+  setWatch(watch: boolean) { set({ watch }); void api.set_watch(watch) },
+  async toggleTheme() { switchTheme(await api.set_theme(state.theme === 'dark' ? 'light' : 'dark')) },
+}
