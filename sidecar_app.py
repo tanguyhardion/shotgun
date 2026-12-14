@@ -124,6 +124,51 @@ class Clipboard:
                 self.u.CloseClipboard()
 
 
+# --------------------------------------------------------------------------- Win32 window focus (ctypes)
+
+class Focus:
+    """Which window has the keyboard, and handing it to another one. Windows only lets the
+    foreground app give focus away, so `activate` briefly attaches to its input queue first."""
+    SW_RESTORE = 9
+
+    def __init__(self):
+        u, k = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32")
+        u.GetForegroundWindow.restype = wintypes.HWND
+        u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        u.GetWindowThreadProcessId.restype = wintypes.DWORD
+        u.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+        for f in ("SetForegroundWindow", "BringWindowToTop", "IsIconic", "IsWindow", "IsWindowVisible"):
+            getattr(u, f).argtypes = [wintypes.HWND]
+        u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        self.u, self.k = u, k
+
+    def current(self) -> int:
+        return self.u.GetForegroundWindow() or 0
+
+    def alive(self, hwnd) -> bool:
+        return bool(hwnd) and bool(self.u.IsWindow(hwnd)) and bool(self.u.IsWindowVisible(hwnd))
+
+    def activate(self, hwnd) -> bool:
+        """Give `hwnd` the keyboard. True if it has it afterwards."""
+        if not self.alive(hwnd):
+            return False
+        if self.u.IsIconic(hwnd):
+            self.u.ShowWindow(hwnd, self.SW_RESTORE)
+        fg = self.current()
+        if fg == hwnd:
+            return True
+        me = self.k.GetCurrentThreadId()
+        other = self.u.GetWindowThreadProcessId(fg, None) if fg else 0
+        attached = bool(other) and other != me and bool(self.u.AttachThreadInput(me, other, True))
+        try:
+            self.u.BringWindowToTop(hwnd)
+            self.u.SetForegroundWindow(hwnd)
+        finally:
+            if attached:
+                self.u.AttachThreadInput(me, other, False)
+        return self.current() == hwnd
+
+
 # --------------------------------------------------------------------------- previews for the page
 
 def _group(kind: str) -> str:
@@ -176,6 +221,9 @@ class Api:
         self._lock = threading.RLock()
         self._window = None
         self._clip = Clipboard()
+        self._focus = Focus()
+        self._hwnd = 0              # Sidecar's own window, set once it's shown
+        self._return_to = 0         # the window a block was copied from (the AI chat), to go back to
         self._last_clip = None
         self._ready = threading.Event()
         ws = self._cfg.get("workspace")
@@ -227,21 +275,36 @@ class Api:
         self._emit("output", {"title": title, "kind": kind, "ok": ok, "turn": turn, "text": text,
                               "time": time.strftime("%H:%M")})
 
-    def _attention(self):
-        w = self._window
-        if not w:
-            return
-        try:
-            w.restore()
-            w.on_top = True
-            threading.Timer(0.4, lambda: setattr(w, "on_top", False)).start()
-        except Exception:
-            pass
+    @staticmethod
+    def _beep():
         try:
             import winsound
             winsound.MessageBeep()
         except Exception:
             pass
+
+    def _attention(self):
+        """Something needs the user here: take the keyboard (so Ctrl+Enter works at once)."""
+        w = self._window
+        if not w:
+            return
+        if not (self._hwnd and self._focus.activate(self._hwnd)):
+            try:    # Windows refused the focus: at least show the window above the others
+                w.restore()
+                w.on_top = True
+                threading.Timer(0.4, lambda: setattr(w, "on_top", False)).start()
+            except Exception:
+                pass
+        self._beep()
+
+    def _hand_back(self):
+        """Sidecar's answer is on the clipboard: go back to the chat the block came from, ready
+        for Ctrl+V. Without one (block pasted into Sidecar), come forward instead."""
+        target, self._return_to = self._return_to, 0
+        if target and self._focus.activate(target):
+            self._beep()
+        else:
+            self._attention()
 
     def _need_ws(self) -> bool:
         if not self._ws:
@@ -315,10 +378,13 @@ class Api:
             if force:
                 self._status("No @@ACTIONS block on the clipboard.", "idle")
             return
+        fg = self._focus.current()               # where it was copied: the AI chat, unless it's us
+        self._return_to = fg if fg and fg != self._hwnd else 0
         self._load_block(text)
 
     def load_text(self, text: str):
         if text and text.strip():
+            self._return_to = 0
             self._load_block(text)
 
     def _load_block(self, text: str):
@@ -330,7 +396,7 @@ class Api:
             self._copy(core.parse_error_message(e), "The block was malformed", "error", ok=False)
             self._status("The block was malformed: a message for the AI is on the clipboard. Paste it into the chat.",
                          "error")
-            self._attention()
+            self._hand_back()
             return
         if actions is None:
             self._status("No actions found in that text.", "idle")
@@ -384,7 +450,7 @@ class Api:
             self._copy(text, f"Turn {turn}", "turn", ok=ok, turn=turn)
             self._status(("Done" if ok else "Done, with a failure") +
                          ": results are on the clipboard. Paste them into the AI chat.", "ok" if ok else "error")
-            self._attention()
+            self._hand_back()
         threading.Thread(target=work, daemon=True).start()
         return True
 
@@ -395,11 +461,14 @@ class Api:
             self._pending = None
         self._copy(core.rejection_message(feedback or ""), "Rejected", "reject")
         self._status("Rejected: the note for the AI is on the clipboard.", "ok")
+        if self._return_to:
+            self._hand_back()
 
     def discard(self):
         with self._lock:
             if not self._busy:
                 self._pending = None
+                self._return_to = 0
 
     def undo(self):
         if not self._need_ws() or self._busy:
@@ -553,7 +622,13 @@ def main():
                                    min_size=(min(960, w), min(600, h)),
                                    background_color=BG[theme], text_select=True)
     api._window = window
-    window.events.shown += lambda: titlebar(window, api._theme())
+    def shown():
+        titlebar(window, api._theme())
+        try:
+            api._hwnd = window.native.Handle.ToInt64()
+        except Exception:
+            pass
+    window.events.shown += shown
     threading.Thread(target=api._watch, daemon=True).start()
     webview.start(gui="edgechromium", debug="--debug" in sys.argv, private_mode=False,
                   storage_path=str(Path.home() / ".sidecar_webview"))
