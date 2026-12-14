@@ -185,7 +185,7 @@ export const cmd = {
   async undo() {
     const ok = await ask({
       title: 'Undo the last turn?',
-      text: 'Sidecar restores the files that turn changed. Files it created move to .sidecar\\trash. A note for the AI goes on your clipboard.',
+      text: 'Shotgun restores the files that turn changed. Files it created move to .shotgun\\trash. A note for the AI goes on your clipboard.',
       ok: 'Undo turn', danger: true,
     })
     if (ok) await api.undo()

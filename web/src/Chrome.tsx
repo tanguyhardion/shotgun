@@ -16,14 +16,14 @@ const MODES = [
   { value: '2', label: tip('Auto all', "Every turn runs as soon as it's copied, scripts included") },
 ]
 const BACK = [
-  { value: '0', label: tip('Copy', 'Results go on the clipboard and Sidecar switches back to the chat; you paste them') },
-  { value: '1', label: tip('Paste', "Sidecar also pastes them into the chat's message box; you press Enter") },
-  { value: '2', label: tip('Send', 'Sidecar pastes and sends them, so the AI carries on by itself. With Auto all, the loop runs hands-free') },
+  { value: '0', label: tip('Copy', 'Results go on the clipboard and Shotgun switches back to the chat; you paste them') },
+  { value: '1', label: tip('Paste', "Shotgun also pastes them into the chat's message box; you press Enter") },
+  { value: '2', label: tip('Send', 'Shotgun pastes and sends them, so the AI carries on by itself. With Auto all, the loop runs hands-free') },
 ]
 const BACK_HINT = [
   'Results go on the clipboard. You paste them.',
-  'Sidecar pastes the results. You press Enter.',
-  'Sidecar pastes and sends the results.',
+  'Shotgun pastes the results. You press Enter.',
+  'Shotgun pastes and sends the results.',
 ]
 const risky = 'bg-rose-100 dark:bg-rose-950'
 
@@ -31,7 +31,7 @@ export function TopBar() {
   const s = useStore()
   return (
     <header className="topbar">
-      <div className="brand"><Mark /><span>Sidecar</span></div>
+      <div className="brand"><Mark /><span>Shotgun</span></div>
 
       {s.ws ? (
         <GlassDropdownMenu>
@@ -82,7 +82,7 @@ export function Sidebar() {
         </GlassButton>
         <p className="side-hint">Paste it into a new chat with your agent, then add your task.</p>
         <nav className="side-nav">
-          <button onClick={cmd.instructions} title="Paste them into your AI agent's instructions once, and again when Sidecar says they're out of date">
+          <button onClick={cmd.instructions} title="Paste them into your AI agent's instructions once, and again when Shotgun says they're out of date">
             <Icon name="chat" />Copy agent instructions
           </button>
           <button disabled={off} onClick={() => void cmd.share()}><Icon name="files" />Share files…</button>
@@ -94,7 +94,7 @@ export function Sidebar() {
       <section className="side-section">
         <h2 className="side-title">After a run</h2>
         <GlassTabs
-          aria-label="What Sidecar does with results"
+          aria-label="What Shotgun does with results"
           value={String(s.back)}
           onValueChange={(v) => cmd.setBack(Number(v))}
           options={BACK}

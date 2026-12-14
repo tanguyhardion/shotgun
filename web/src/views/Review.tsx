@@ -126,7 +126,7 @@ function Info({ a }: { a: Action }) {
     read: 'Read-only: nothing in the workspace changes.',
     change: a.kind === 'ATTACH' ? 'Explorer opens with the file selected, so you can upload it to the chat.'
                                 : 'Changes files in the workspace. Undo last turn restores them.',
-    risky: 'Moves the file to .sidecar\\trash. Undo last turn brings it back.',
+    risky: 'Moves the file to .shotgun\\trash. Undo last turn brings it back.',
   }[a.group]
   const kv = a.body.split('\n').map((l) => /^(\w+) = (.*)$/.exec(l)).filter((m) => m !== null)
   return (

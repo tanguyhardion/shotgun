@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import sidecar_core as core
-import sidecar_app as app
+import shotgun_core as core
+import shotgun_app as app
 
 
 class DescribeTest(unittest.TestCase):

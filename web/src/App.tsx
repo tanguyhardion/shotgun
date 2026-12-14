@@ -50,7 +50,7 @@ export function App() {
         <StatusBar />
       </div>
       <Dialogs />
-      {/* Sidecar toasts often, so the page does not lean in for each one. */}
+      {/* Shotgun toasts often, so the page does not lean in for each one. */}
       <GlassToaster side="bottom" align="end" gather={false} offset={40} />
     </>
   )

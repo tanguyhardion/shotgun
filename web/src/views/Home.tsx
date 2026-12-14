@@ -35,7 +35,7 @@ export const Setup = () => (
 
 const STEPS = [
   { word: 'Copy', title: 'the session', text: 'Paste it into a new chat with your agent, plus your task.' },
-  { word: 'Grab', title: "the AI's block", text: "Use the code block's copy button. Sidecar picks it up." },
+  { word: 'Grab', title: "the AI's block", text: "Use the code block's copy button. Shotgun picks it up." },
   { word: 'Run', title: 'after review', text: 'Results land on your clipboard. Paste them back.' },
 ]
 

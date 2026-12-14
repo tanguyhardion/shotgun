@@ -3,7 +3,8 @@
 __pycache__/
 *.pyc
 
-# Sidecar's per-workspace runtime files (backups, trash, log)
+# Shotgun's per-workspace runtime files (backups, trash, log)
+.shotgun/
 .sidecar/
 
 # Third-party skills: fetched by get_skills.ps1, not edited here

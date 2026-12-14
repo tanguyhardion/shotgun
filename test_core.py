@@ -1,4 +1,4 @@
-"""Tests for sidecar_core. Run: python -m unittest test_core -v"""
+"""Tests for shotgun_core. Run: python -m unittest test_core -v"""
 import shutil
 import tempfile
 import unittest
@@ -6,7 +6,8 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-import sidecar_core as core
+import json
+import shotgun_core as core
 
 
 def block(*lines):
@@ -38,7 +39,7 @@ class ParseTests(unittest.TestCase):
         self.assertTrue(yes(block('@@LIST path="."')))
         self.assertTrue(yes("@@actions\n\n@@READ path=\"a.txt\"\n@@DONE"))
         self.assertTrue(yes("@@ACTIONS\n@@READ path=\"a.txt\""))           # cut off: still reported to the AI
-        # ordinary text, prose about the protocol, Sidecar's own output
+        # ordinary text, prose about the protocol, Shotgun's own output
         self.assertFalse(yes("just some text I copied"))
         self.assertFalse(yes(""))
         self.assertFalse(yes("Write an @@ACTIONS block and end it with @@DONE."))
@@ -144,7 +145,7 @@ class FileTests(Base):
         self.assertIn("g.txt:3: HIT a\ng.txt:8: HIT b", text)
 
     def test_path_guard(self):
-        for p in ("../evil.txt", "C:/Windows/x.txt", ".sidecar/state.json"):
+        for p in ("../evil.txt", "C:/Windows/x.txt", ".shotgun/state.json"):
             text, ok = self.run_block(f'@@WRITE path="{p}"', "x", "@@END")
             self.assertFalse(ok, p)
 
@@ -297,6 +298,39 @@ class OfficeDetectionTests(unittest.TestCase):
         with mock.patch.object(winreg, "OpenKey", open_key):
             self.assertIsNone(core.find_office())
 
+
+
+class RenameTest(unittest.TestCase):
+    """The app was called Sidecar: what it left behind still works."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name).resolve()
+
+    def test_old_clipboard_output_is_not_parsed(self):
+        block = "@@ACTIONS\n@@LIST\n@@DONE"
+        self.assertTrue(core.looks_like_block(block))
+        self.assertFalse(core.looks_like_block("### SIDECAR RESULTS\n" + block))
+
+    def test_old_folder_is_migrated_and_still_undoes(self):
+        backup = self.root / ".sidecar" / "snapshots" / "turn0001" / "files" / "a.txt"
+        backup.parent.mkdir(parents=True)
+        backup.write_text("before", "utf-8")
+        (backup.parents[1] / "record.json").write_text(json.dumps(
+            {"turn": 1, "saved": {"a.txt": str(backup)}, "prescan": [],
+             "had_prescan": False, "full_snapshot": False}), "utf-8")
+        (self.root / "a.txt").write_text("after", "utf-8")
+        ws = core.Workspace(self.root)
+        self.assertFalse((self.root / ".sidecar").exists())
+        core.undo_last(ws)
+        self.assertEqual((self.root / "a.txt").read_text("utf-8"), "before")
+
+    def test_both_folders_stay_off_limits(self):
+        ws = core.Workspace(self.root)
+        for path in (".shotgun/state.json", ".sidecar/state.json"):
+            with self.assertRaises(core.ActionError):
+                ws.resolve(path)
 
 if __name__ == "__main__":
     unittest.main()

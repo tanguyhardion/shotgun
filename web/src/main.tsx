@@ -11,11 +11,11 @@ import { boot, receive, type Api } from './store'
 declare global {
   interface Window {
     pywebview?: { api?: Api }
-    sidecar: { receive: typeof receive }
+    shotgun: { receive: typeof receive }
   }
 }
 
-window.sidecar = { receive }
+window.shotgun = { receive }
 createRoot(document.getElementById('root')!).render(<App />)
 
 if (window.pywebview?.api?.init) void boot(window.pywebview.api)

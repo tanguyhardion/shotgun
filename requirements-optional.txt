@@ -1,5 +1,5 @@
-# Sidecar itself needs only Python's standard library.
-# These let the AI's scripts (and Sidecar's READ) handle Office files and PDFs:
+# Shotgun itself needs only Python's standard library.
+# These let the AI's scripts (and Shotgun's READ) handle Office files and PDFs:
 python-docx
 openpyxl
 python-pptx

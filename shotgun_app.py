@@ -1,13 +1,13 @@
-"""Sidecar: run a web AI's action blocks on your local files, Claude Code style.
+"""Shotgun: run a web AI's action blocks on your local files, Claude Code style.
 
-Flow: save Sidecar's instructions in a web AI agent once; per chat, copy the session
+Flow: save Shotgun's instructions in a web AI agent once; per chat, copy the session
 message into a new chat with the agent -> copy the AI's @@ACTIONS block ->
-Sidecar shows it, you approve, it runs -> results land on your clipboard -> paste
-them back into the chat. Run with:  python sidecar_app.py
+Shotgun shows it, you approve, it runs -> results land on your clipboard -> paste
+them back into the chat. Run with:  python shotgun_app.py
 
 The window is HTML/CSS/JS (ui/) shown by pywebview. This file is the bridge: the
 `Api` methods are callable from JavaScript, and Python pushes events to the page
-through `Bridge.emit`. Without pywebview, the Tkinter window (sidecar_app_tk.py) runs.
+through `Bridge.emit`. Without pywebview, the Tkinter window (shotgun_app_tk.py) runs.
 """
 from __future__ import annotations
 
@@ -24,12 +24,14 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-import sidecar_core as core
+import shotgun_core as core
 
 HERE = Path(__file__).resolve().parent
 UI = HERE / "ui" / "index.html"
+ICON = HERE / "ui" / "shotgun.ico"
 TEMPLATE = HERE / "prompt_template.md"
-CONFIG = Path.home() / ".sidecar_app.json"
+CONFIG = Path.home() / ".shotgun_app.json"
+OLD_CONFIG = Path.home() / ".sidecar_app.json"      # read until the first save
 MODES = ["Ask every turn", "Auto-run read-only turns", "Auto-run everything"]   # stored in the config
 BACK = ["copy", "paste", "send"]    # what happens to results in the chat: nothing, Ctrl+V, Ctrl+V then Enter
 CHANGE_KINDS = {"WRITE", "EDIT", "ATTACH"}      # everything else that isn't read-only runs code or deletes
@@ -243,7 +245,7 @@ class Api:
         self._window = None
         self._clip = Clipboard()
         self._focus = Focus()
-        self._hwnd = 0              # Sidecar's own window, set once it's shown
+        self._hwnd = 0              # Shotgun's own window, set once it's shown
         self._return_to = 0         # the window a block was copied from (the AI chat), to go back to
         self._last_clip = None
         self._ready = threading.Event()
@@ -259,7 +261,7 @@ class Api:
         if self._window is not None and self._ready.is_set():
             payload = json.dumps({"event": event, "data": data})
             try:
-                self._window.evaluate_js(f"window.sidecar && window.sidecar.receive({payload})")
+                self._window.evaluate_js(f"window.shotgun && window.shotgun.receive({payload})")
             except Exception:
                 pass
 
@@ -268,7 +270,7 @@ class Api:
 
     def _load_cfg(self) -> dict:
         try:
-            return json.loads(CONFIG.read_text("utf-8"))
+            return json.loads((CONFIG if CONFIG.exists() else OLD_CONFIG).read_text("utf-8"))
         except (OSError, ValueError):
             return {}
 
@@ -290,7 +292,7 @@ class Api:
         return {"path": str(root), "name": root.name or str(root), "parent": str(root.parent)}
 
     def _copy(self, text: str, title: str, kind: str = "note", ok: bool = True, turn=None):
-        """Put Sidecar output on the clipboard and show it in the results view."""
+        """Put Shotgun output on the clipboard and show it in the results view."""
         self._clip.set(text)
         self._last_clip = _hash(text)
         self._emit("output", {"title": title, "kind": kind, "ok": ok, "turn": turn, "text": text,
@@ -319,8 +321,8 @@ class Api:
         self._beep()
 
     def _hand_back(self):
-        """Sidecar's answer is on the clipboard: go back to the chat the block came from, ready
-        for Ctrl+V. Without one (block pasted into Sidecar), come forward instead."""
+        """Shotgun's answer is on the clipboard: go back to the chat the block came from, ready
+        for Ctrl+V. Without one (block pasted into Shotgun), come forward instead."""
         target, self._return_to = self._return_to, 0
         if not (target and self._focus.activate(target)):
             self._attention()
@@ -477,7 +479,7 @@ class Api:
             try:
                 text, _rec, ok = runner.run_turn(actions, turn, progress=progress)
             except Exception as e:      # last-resort guard so the UI never stays busy
-                text, ok = core.MARKER + f" RESULTS (Sidecar crashed: {type(e).__name__}: {e})", False
+                text, ok = core.MARKER + f" RESULTS (Shotgun crashed: {type(e).__name__}: {e})", False
             with self._lock:
                 self._busy = False
             self._copy(text, f"Turn {turn}", "turn", ok=ok, turn=turn)
@@ -533,7 +535,7 @@ class Api:
         _, version = core.build_instructions(TEMPLATE)
         self._copy(core.build_session_header(self._ws, version, self._settings), "Session", "prompt")
         if self._cfg.get("agent_version") != version:
-            self._status("Session copied, but your agent's instructions are out of date (Sidecar's prompt or "
+            self._status("Session copied, but your agent's instructions are out of date (Shotgun's prompt or "
                          "skills changed): copy the agent instructions again and update the agent.", "error")
         else:
             self._status("Session copied. Start a new chat with your agent, paste it, then add your task.", "ok")
@@ -546,8 +548,8 @@ class Api:
             self._status("Workspace map copied.", "ok")
 
     def copy_text(self, text: str):
-        """Copy again: only Sidecar's own output, which starts with the marker."""
-        if text and text.lstrip().startswith(core.MARKER):
+        """Copy again: only Shotgun's own output, which starts with the marker."""
+        if text and text.lstrip().startswith(core.OWN_MARKERS):
             self._clip.set(text)
             self._last_clip = _hash(text)
             self._status("Copied again.", "ok")
@@ -640,18 +642,41 @@ def window_geometry(want_w=1240, want_h=760, margin=24):
         return want_w, want_h, None, None
 
 
+def own_taskbar_entry():
+    """Without its own id, the taskbar files the window under Python, with Python's icon."""
+    if sys.platform == "win32":
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Shotgun.App")
+
+
+def set_icon(hwnd: int):
+    """Put Shotgun's icon on the window: the title bar, the taskbar and Alt+Tab."""
+    if sys.platform != "win32" or not hwnd:
+        return
+    user32 = ctypes.WinDLL("user32")
+    user32.LoadImageW.restype = wintypes.HANDLE
+    user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+                                  ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.HANDLE]
+    for which, metric in ((0, 49), (1, 11)):        # ICON_SMALL/SM_CXSMICON, ICON_BIG/SM_CXICON
+        size = user32.GetSystemMetrics(metric)
+        icon = user32.LoadImageW(None, str(ICON), 1, size, size, 0x10)   # IMAGE_ICON, LR_LOADFROMFILE
+        if icon:
+            user32.SendMessageW(hwnd, 0x80, which, icon)               # WM_SETICON
+
+
 def main():
     try:
         import webview
     except ImportError:
         print("pywebview is not installed (python -m pip install pywebview): using the basic Tkinter window.")
-        import sidecar_app_tk
-        sidecar_app_tk.main()
+        import shotgun_app_tk
+        shotgun_app_tk.main()
         return
+    own_taskbar_entry()
     api = Api()
     theme = api._theme()
     w, h, x, y = window_geometry()
-    window = webview.create_window("Sidecar", str(UI), js_api=api, width=w, height=h, x=x, y=y,
+    window = webview.create_window("Shotgun", str(UI), js_api=api, width=w, height=h, x=x, y=y,
                                    min_size=(min(960, w), min(600, h)),
                                    background_color=BG[theme], text_select=True)
     api._window = window
@@ -661,6 +686,8 @@ def main():
             api._hwnd = window.native.Handle.ToInt64()
         except Exception:
             pass
+        else:
+            set_icon(api._hwnd)
     window.events.shown += shown
     threading.Thread(target=api._watch, daemon=True).start()
     # private mode: a persistent web cache kept showing the previous page after ui/ was rebuilt

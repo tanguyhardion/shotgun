@@ -1,9 +1,9 @@
 @echo off
-rem Sidecar setup and launcher. Double-click it, or run it from a terminal.
+rem Shotgun setup and launcher. Double-click it, or run it from a terminal.
 rem 1. Creates .venv with Python 3.10+ if it isn't there yet.
 rem 2. Installs requirements.txt and requirements-optional.txt into it (skipped when nothing changed).
 rem 3. Downloads the document skills if the skills folder is missing.
-rem 4. Launches Sidecar.
+rem 4. Launches Shotgun.
 setlocal
 cd /d "%~dp0"
 
@@ -46,23 +46,23 @@ if errorlevel 1 (
 if errorlevel 1 (
     echo.
     echo WARNING: some Office/PDF libraries ^(requirements-optional.txt^) did not install.
-    echo Sidecar still runs; the AI will be told which ones are missing. Run setup.cmd again to retry.
+    echo Shotgun still runs; the AI will be told which ones are missing. Run setup.cmd again to retry.
     echo.
 ) else (
     copy /b /y ".venv\requirements.wanted" ".venv\requirements.installed" >nul
 )
 :packages_ok
 
-rem ---- 3. skills (optional; Sidecar works without them)
+rem ---- 3. skills (optional; Shotgun works without them)
 if not exist "skills\docx\SKILL.md" (
     echo Downloading the document skills ...
     powershell -NoProfile -ExecutionPolicy Bypass -File ".\get_skills.ps1"
-    if errorlevel 1 echo WARNING: could not download the skills. Sidecar still runs; run get_skills.ps1 later.
+    if errorlevel 1 echo WARNING: could not download the skills. Shotgun still runs; run get_skills.ps1 later.
 )
 
 rem ---- 4. launch (pythonw: no console window stays open)
-echo Starting Sidecar ...
-start "" ".venv\Scripts\pythonw.exe" sidecar_app.py %*
+echo Starting Shotgun ...
+start "" ".venv\Scripts\pythonw.exe" shotgun_app.py %*
 exit /b 0
 
 :fail

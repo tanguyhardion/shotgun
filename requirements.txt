@@ -1,2 +1,2 @@
-# The window (sidecar_app.py). Without it, Sidecar falls back to the basic Tkinter window.
+# The window (shotgun_app.py). Without it, Shotgun falls back to the basic Tkinter window.
 pywebview>=6

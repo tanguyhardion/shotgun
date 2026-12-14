@@ -1,22 +1,22 @@
-# Sidecar
+# Shotgun
 
-Sidecar lets a web-only AI (ChatGPT, Claude, or anything else on a web platform) work on files on your Windows PC in a Claude Code-like loop. The AI writes an **action block**; you copy it; Sidecar shows it to you, runs it after you approve, and puts the results on your clipboard so you can paste them back.
+Shotgun lets a web-only AI (ChatGPT, Claude, or anything else on a web platform) work on files on your Windows PC in a Claude Code-like loop. The AI writes an **action block**; you copy it; Shotgun shows it to you, runs it after you approve, and puts the results on your clipboard so you can paste them back.
 
 ```
-AI chat ──@@ACTIONS block──▶ (copy) ──▶ Sidecar: preview → approve → run in workspace
+AI chat ──@@ACTIONS block──▶ (copy) ──▶ Shotgun: preview → approve → run in workspace
    ▲                                                         │
    └──────────── (paste) ◀── results on your clipboard ◀─────┘
 ```
 
 ## Setup
-**Quick way:** install Python 3.10 or newer, then double-click `setup.cmd`. It creates a virtual environment in `.venv` (if there isn't one), installs both requirements files into it, downloads the skills if they're missing, and starts Sidecar. The first run takes several minutes, mostly for pandas and PyMuPDF. Later runs skip the install unless a requirements file changed, so `setup.cmd` also works as the everyday launcher.
+**Quick way:** install Python 3.10 or newer, then double-click `setup.cmd`. It creates a virtual environment in `.venv` (if there isn't one), installs both requirements files into it, downloads the skills if they're missing, and starts Shotgun. The first run takes several minutes, mostly for pandas and PyMuPDF. Later runs skip the install unless a requirements file changed, so `setup.cmd` also works as the everyday launcher.
 
 **By hand:**
 1. Python 3.10 or newer, and the window library:
    ```
    python -m pip install -r requirements.txt
    ```
-   That installs pywebview, which shows Sidecar's window with Windows' built-in WebView2 (Edge). Without it, Sidecar opens a basic Tkinter window instead.
+   That installs pywebview, which shows Shotgun's window with Windows' built-in WebView2 (Edge). Without it, Shotgun opens a basic Tkinter window instead.
 2. Recommended: the Office and PDF libraries the AI's scripts will use:
    ```
    python -m pip install -r requirements-optional.txt
@@ -30,18 +30,18 @@ AI chat ──@@ACTIONS block──▶ (copy) ──▶ Sidecar: preview → app
 
 ## Use
 ```
-python sidecar_app.py
+python shotgun_app.py
 ```
 1. Click **Choose folder…** (or the workspace chip at the top) and pick a folder. The AI can only touch files inside it.
 2. Once: click **Copy agent instructions** in the sidebar and paste them into a saved agent's instructions in your AI (an "agent", "project" or "gem": reusable instructions every chat with it gets). They teach the AI the protocol, the rules and the available skills, and hold nothing specific to a folder or a machine.
 3. For each chat: click **Copy session**, paste it into a new chat with the agent, and add your task. The session message holds what changes: the workspace path, your machine's setup (Windows, PowerShell, Python, which libraries and tools are installed) and the folder layout.
 
-   The instructions carry a version (`v1a2b3c`). If Sidecar's prompt or skills change, **Copy session** says your agent's instructions are out of date, and the AI mentions it too: copy them again and update the agent.
-4. When the AI answers with an action block, click the code block's **copy** button. Sidecar picks it up from the clipboard, comes to the front and lists each action for review. Step through them with ↑/↓: edits and overwrites show as a diff with line numbers, scripts show the full code, and actions that will fail as written are flagged before you run anything.
+   The instructions carry a version (`v1a2b3c`). If Shotgun's prompt or skills change, **Copy session** says your agent's instructions are out of date, and the AI mentions it too: copy them again and update the agent.
+4. When the AI answers with an action block, click the code block's **copy** button. Shotgun picks it up from the clipboard, comes to the front and lists each action for review. Step through them with ↑/↓: edits and overwrites show as a diff with line numbers, scripts show the full code, and actions that will fail as written are flagged before you run anything.
 5. Click **Run turn** (Ctrl+Enter), or **Reject…** with a reason for the AI.
 6. The results are copied for you and shown action by action. Paste them into the chat. Repeat until the AI says it's done.
 
-Everything Sidecar copied for the chat this session (turns, rejections, undo notes, prompts) is listed under **Activity** in the sidebar; click one to see it again or **Copy again**.
+Everything Shotgun copied for the chat this session (turns, rejections, undo notes, prompts) is listed under **Activity** in the sidebar; click one to see it again or **Copy again**.
 
 The window follows the Windows light/dark setting; the sun/moon button at the top right switches it and remembers your choice.
 
@@ -58,7 +58,7 @@ To give the AI files, you can:
 | `EDIT path` `@@OLD`/`@@NEW` … `@@END` | Exact find-and-replace (must match exactly once, or `all=true`) |
 | `PS timeout` … `@@END` | Run Windows PowerShell in the workspace |
 | `PY timeout` … `@@END` | Run Python in the workspace; reports created, modified and deleted files |
-| `DELETE path` | Move to Sidecar's trash |
+| `DELETE path` | Move to Shotgun's trash |
 | `ATTACH path` | Open Explorer on a file so you can upload it to the chat |
 | `SKILL name file` | Load a skill guide from `skills\` |
 
@@ -66,17 +66,17 @@ Actions run in order. When one fails, the rest are skipped, and the results tell
 
 ## Safety
 - **Approval modes** (top right): *Ask* (default), *Auto read-only* (runs turns that only read), or *Auto all*. Keep "ask" until you trust the flow.
-- **Workspace only:** paths outside the workspace and the `.sidecar` folder are refused for READ, WRITE, EDIT, DELETE and the other file actions. **Scripts (PS/PY) are not confined**: they run with your permissions. That's what the approval step is for, so read them before you run them.
-- **Undo:** Sidecar backs up every file it changes. Before the first script of a turn, it snapshots the whole workspace (if under 200 MB). **Undo last turn** restores those files and moves files that turn created to `.sidecar\trash`. Undo again to go further back; the last 20 turns are kept.
-- **Log:** every turn is recorded in `.sidecar\log.md`.
+- **Workspace only:** paths outside the workspace and the `.shotgun` folder are refused for READ, WRITE, EDIT, DELETE and the other file actions. **Scripts (PS/PY) are not confined**: they run with your permissions. That's what the approval step is for, so read them before you run them.
+- **Undo:** Shotgun backs up every file it changes. Before the first script of a turn, it snapshots the whole workspace (if under 200 MB). **Undo last turn** restores those files and moves files that turn created to `.shotgun\trash`. Undo again to go further back; the last 20 turns are kept.
+- **Log:** every turn is recorded in `.shotgun\log.md`.
 - **Untrusted content:** files the AI reads can contain text that tries to steer it. The approval step protects against that too.
 
 ## Files
-- `sidecar_app.py`: the window: pywebview plus the bridge between the page and the core
+- `shotgun_app.py`: the window: pywebview plus the bridge between the page and the core
 - `web/`: the page's source (React, built with Vite), using [Liquid Glass UI](https://liquidglass.onemorethink.dev) components. To change the interface you need Node.js: `cd web`, `npm ci`, then `npm run build`, which rewrites `ui/`.
-- `ui/`: the built page the app loads. Running Sidecar needs no Node.js. To see it in a browser with sample data, serve `ui/` (`python -m http.server -d ui`) and open `index.html?mock` (add `&pending`, `&results`, `&theme=dark`).
-- `sidecar_app_tk.py`: the basic Tkinter window, used when pywebview isn't installed
-- `sidecar_core.py`: parser, actions, snapshots and results (no GUI; tested by `test_core.py`)
+- `ui/`: the built page the app loads. Running Shotgun needs no Node.js. To see it in a browser with sample data, serve `ui/` (`python -m http.server -d ui`) and open `index.html?mock` (add `&pending`, `&results`, `&theme=dark`).
+- `shotgun_app_tk.py`: the basic Tkinter window, used when pywebview isn't installed
+- `shotgun_core.py`: parser, actions, snapshots and results (no GUI; tested by `test_core.py`)
 - `prompt_template.md`: the session prompt. Edit it to change how the AI behaves.
 - `get_skills.ps1`, `requirements-optional.txt`: optional setup
 

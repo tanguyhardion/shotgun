@@ -1,4 +1,4 @@
-"""Sidecar core: parse action blocks written by a web AI, run them in a workspace
+"""Shotgun core: parse action blocks written by a web AI, run them in a workspace
 folder, snapshot what they change, and format the results to paste back.
 
 No GUI code here, so it can be tested on its own. Standard library only; Office
@@ -23,9 +23,12 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-MARKER = "### SIDECAR"            # clipboard text starting with this is ours: never parsed
-SIDECAR_DIR = ".sidecar"
-SKIP_DIRS = {".sidecar", ".git", "node_modules", "__pycache__", ".venv", "venv", ".idea", ".vscode"}
+MARKER = "### SHOTGUN"            # clipboard text starting with this is ours: never parsed
+# the app was called Sidecar: its clipboard text is still ours, and its folder is migrated
+OWN_MARKERS = (MARKER, "### SIDECAR")
+SHOTGUN_DIR = ".shotgun"
+OLD_DIR = ".sidecar"
+SKIP_DIRS = {SHOTGUN_DIR, OLD_DIR, ".git", "node_modules", "__pycache__", ".venv", "venv", ".idea", ".vscode"}
 SKILLS_DIR = Path(__file__).resolve().parent / "skills"
 READ_ONLY = {"READ", "LIST", "GLOB", "GREP", "SKILL"}
 BLOCK_ACTIONS = {"WRITE", "EDIT", "PS", "PY"}
@@ -130,8 +133,8 @@ def _parse_edit_body(body: list[str], line: int) -> list:
 def looks_like_block(text: str) -> bool:
     """True when the text holds what is meant as an action block: a line that is exactly @@ACTIONS whose
     next meaningful line is an @@ line (an action, or @@DONE). The clipboard watcher only reacts to that,
-    so copying ordinary text, Sidecar's own output, or prose that mentions @@ACTIONS does nothing."""
-    if not text or text.lstrip().startswith(MARKER):
+    so copying ordinary text, Shotgun's own output, or prose that mentions @@ACTIONS does nothing."""
+    if not text or text.lstrip().startswith(OWN_MARKERS):
         return False
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     for i, l in enumerate(lines):
@@ -208,7 +211,13 @@ def parse(text: str):
 class Workspace:
     def __init__(self, root):
         self.root = Path(root).resolve()
-        self.meta = self.root / SIDECAR_DIR
+        self.meta = self.root / SHOTGUN_DIR
+        old = self.root / OLD_DIR
+        if old.is_dir() and not self.meta.exists():
+            try:
+                old.rename(self.meta)      # history, undo backups, trash and log
+            except OSError:
+                pass                        # in use: start fresh, leave the old folder alone
         self.meta.mkdir(exist_ok=True)
 
     def resolve(self, p: str, must_exist=False) -> Path:
@@ -219,8 +228,8 @@ class Workspace:
         if full != self.root and self.root not in full.parents:
             raise ActionError(f"path is outside the workspace: {p}")
         rel = full.relative_to(self.root)
-        if rel.parts and rel.parts[0].lower() == SIDECAR_DIR:
-            raise ActionError("the .sidecar folder is reserved for Sidecar")
+        if rel.parts and rel.parts[0].lower() in (SHOTGUN_DIR, OLD_DIR):
+            raise ActionError("the .shotgun folder is reserved for Shotgun")
         if must_exist and not full.exists():
             raise ActionError(f"not found: {p}" + self._suggest(full.name))
         return full
@@ -442,7 +451,7 @@ def extract_lines(path: Path):
             from PIL import Image
             with Image.open(path) as im:
                 desc += f", {im.width}x{im.height} px, mode {im.mode}"
-        raise ActionError(desc + " (Sidecar can't show images to you; ATTACH it to have the user upload it)")
+        raise ActionError(desc + " (Shotgun can't show images to you; ATTACH it to have the user upload it)")
     text, enc, nl = read_text_file(path)
     return text.split("\n"), f"text ({enc}, {'CRLF' if nl == chr(13) + chr(10) else 'LF'})"
 
@@ -503,7 +512,8 @@ class TurnRecord:
     def load(ws: Workspace, d: Path) -> "TurnRecord":
         data = json.loads((d / "record.json").read_text("utf-8"))
         r = TurnRecord(ws, data["turn"])
-        r.saved = data["saved"]
+        # backups always sit under the record's own folder, which may have moved since
+        r.saved = {rel: str(d / "files" / rel) if bak else None for rel, bak in data["saved"].items()}
         r.prescan = {k: None for k in data["prescan"]} if data["had_prescan"] else None
         r.full_snapshot = data["full_snapshot"]
         return r
@@ -602,7 +612,7 @@ def truncate(s: str, limit: int) -> str:
     if len(s) <= limit:
         return s
     head, tail = s[: int(limit * 0.6)], s[-int(limit * 0.4):]
-    return f"{head}\n... [{len(s) - len(head) - len(tail):,} characters cut by Sidecar] ...\n{tail}"
+    return f"{head}\n... [{len(s) - len(head) - len(tail):,} characters cut by Shotgun] ...\n{tail}"
 
 
 def _diff(old: str, new: str, name: str, max_lines=80) -> str:
@@ -826,7 +836,7 @@ class Runner:
         dest = self.ws.meta / "trash" / f"turn{rec.turn:04d}" / self.ws.rel(full)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(full), str(dest))
-        return True, f"moved {self.ws.rel(full)} to Sidecar's trash (undo-able)"
+        return True, f"moved {self.ws.rel(full)} to Shotgun's trash (undo-able)"
 
     def do_attach(self, a, rec):
         full = self.ws.resolve(a.path, must_exist=True)
@@ -850,10 +860,10 @@ class Runner:
                 f"skill folder (absolute; run its scripts from PY/PS with this path): {d}\n"
                 f"files: {', '.join(files[:80])}\n"
                 "NOTE: skill guides were written for Linux. On this Windows machine: use `python` not `python3`; "
-                "Python's zipfile instead of `zip`/`unzip` (repack Office files with the snippet from your Sidecar "
+                "Python's zipfile instead of `zip`/`unzip` (repack Office files with the snippet from your Shotgun "
                 "instructions, no folder entries); PowerShell instead of bash. scripts/office/soffice.py and "
                 "xlsx/scripts/recalc.py do NOT work on Windows (they need Unix sockets): where the guide uses "
-                "LibreOffice (recalculate, convert, render to PDF), use Microsoft Office through COM as your Sidecar "
+                "LibreOffice (recalculate, convert, render to PDF), use Microsoft Office through COM as your Shotgun "
                 "instructions describe (LibreOffice only if it's listed under 'This computer' and Office isn't). "
                 "Other Python helper scripts (validate.py, merge_runs.py, comment.py, slide_text.py, the pdf form "
                 "scripts) work. docx-js / pptxgenjs need Node.js, which you can't install: if it's missing, use "
@@ -989,7 +999,7 @@ def preview(ws: Workspace, a: Action) -> str:
             t = a.attrs.get("timeout", "default")
             return f"RUN {lang} in the workspace (timeout {t})\n\n{a.body}"
         if a.kind == "DELETE":
-            return f"DELETE {a.path}  (moved to .sidecar/trash; undo-able)"
+            return f"DELETE {a.path}  (moved to .shotgun/trash; undo-able)"
         if a.kind == "ATTACH":
             return f"ATTACH {a.path}: Explorer will open with the file selected, for you to upload to the chat"
         return f"{a.kind} (read-only)\n\n" + "\n".join(f"{k} = {v}" for k, v in a.attrs.items())
@@ -998,7 +1008,7 @@ def preview(ws: Workspace, a: Action) -> str:
 
 
 def parse_error_message(e: Exception) -> str:
-    return (f"{MARKER} RESULTS (nothing ran)\n\nSidecar could not read your action block: {e}\n"
+    return (f"{MARKER} RESULTS (nothing ran)\n\nShotgun could not read your action block: {e}\n"
             "Fix it and send the whole block again. Format reminder: a line @@ACTIONS, then actions, then a "
             "line @@DONE; WRITE/EDIT/PS/PY end with a line @@END; EDIT uses @@OLD / @@NEW sections.")
 

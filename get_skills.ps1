@@ -1,9 +1,9 @@
 # Downloads Anthropic's public document skills (Apache 2.0) from
 # https://github.com/anthropics/skills and copies docx, xlsx, pptx and pdf into .\skills
-# Run from the sidecar folder:  powershell -ExecutionPolicy Bypass -File .\get_skills.ps1
+# Run from the shotgun folder:  powershell -ExecutionPolicy Bypass -File .\get_skills.ps1
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$tmp = Join-Path $env:TEMP ("sidecar-skills-" + [guid]::NewGuid())
+$tmp = Join-Path $env:TEMP ("shotgun-skills-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
     $zip = Join-Path $tmp 'skills.zip'
@@ -26,7 +26,7 @@ try {
             Write-Warning "Skill '$name' not found in the download; the repository layout may have changed."
         }
     }
-    Write-Host "Done. Skills are in $dest. Re-copy the session prompt in Sidecar so the AI sees them."
+    Write-Host "Done. Skills are in $dest. Re-copy the session prompt in Shotgun so the AI sees them."
 } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

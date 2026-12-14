@@ -40,11 +40,11 @@ export const api: Api = {
     emit('output', turn())
     emit('status', { msg: 'Done: results are on the clipboard. Paste them into the AI chat.', kind: 'ok' })
   },
-  async reject(fb) { note('Rejected', 'reject', "### SIDECAR RESULTS (nothing ran)\n\nThe user REJECTED this action block.\nUser's feedback: " + fb) },
-  async undo() { note('Undid turn 7', 'undo', '### SIDECAR NOTE: the user undid turn 7.') },
-  async copy_instructions() { note('Agent instructions v1a2b3c', 'instructions', '### SIDECAR INSTRUCTIONS (v1a2b3c)') },
-  async copy_session() { note('Session', 'prompt', '### SIDECAR SESSION') },
-  async copy_map() { note('Workspace map', 'context', '### SIDECAR CONTEXT: workspace map') },
+  async reject(fb) { note('Rejected', 'reject', "### SHOTGUN RESULTS (nothing ran)\n\nThe user REJECTED this action block.\nUser's feedback: " + fb) },
+  async undo() { note('Undid turn 7', 'undo', '### SHOTGUN NOTE: the user undid turn 7.') },
+  async copy_instructions() { note('Agent instructions v1a2b3c', 'instructions', '### SHOTGUN INSTRUCTIONS (v1a2b3c)') },
+  async copy_session() { note('Session', 'prompt', '### SHOTGUN SESSION') },
+  async copy_map() { note('Workspace map', 'context', '### SHOTGUN CONTEXT: workspace map') },
   async copy_text() {},
   async pick_files() { return [{ path: 'C:\\Users\\me\\Downloads\\sales.xlsx', name: 'sales.xlsx', inside: false, exists: true }] },
   async share_files() {},

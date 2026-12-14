@@ -1,9 +1,9 @@
-"""Sidecar's basic Tkinter window: the fallback sidecar_app.py runs when pywebview
-isn't installed. Standard library only. The main window is ui/ + sidecar_app.py.
+"""Shotgun's basic Tkinter window: the fallback shotgun_app.py runs when pywebview
+isn't installed. Standard library only. The main window is ui/ + shotgun_app.py.
 
 Flow: copy the session prompt into the AI chat -> copy the AI's @@ACTIONS block ->
-Sidecar shows it, you approve, it runs -> results land on your clipboard -> paste
-them back into the chat. Run with:  python sidecar_app.py
+Shotgun shows it, you approve, it runs -> results land on your clipboard -> paste
+them back into the chat. Run with:  python shotgun_app.py
 """
 from __future__ import annotations
 
@@ -21,11 +21,12 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 from types import SimpleNamespace
 
-import sidecar_core as core
+import shotgun_core as core
 
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "prompt_template.md"
-CONFIG = Path.home() / ".sidecar_app.json"
+CONFIG = Path.home() / ".shotgun_app.json"
+OLD_CONFIG = Path.home() / ".sidecar_app.json"      # read until the first save
 MODES = ["Ask every turn", "Auto-run read-only turns", "Auto-run everything"]   # stored in the config
 MODE_LABELS = ["Ask every turn", "Auto read-only", "Auto everything"]           # shown on the buttons
 CHANGE_KINDS = {"WRITE", "EDIT", "ATTACH"}      # everything else that isn't read-only runs code or deletes
@@ -74,7 +75,11 @@ class AutoScrollbar(ttk.Scrollbar):
 class App:
     def __init__(self, root: tk.Tk):
         self.root = root
-        root.title("Sidecar")
+        root.title("Shotgun")
+        try:
+            root.iconbitmap(default=str(Path(__file__).parent / "ui" / "shotgun.ico"))
+        except tk.TclError:
+            pass
         self.cfg = self._load_cfg()
         self.settings = core.Settings()
         self.ws: core.Workspace | None = None
@@ -356,7 +361,7 @@ class App:
         # Header: name on the left, run settings on the right.
         head = ttk.Frame(outer)
         head.pack(fill="x", pady=(0, px(14)))
-        ttk.Label(head, text="Sidecar", style="Title.TLabel").pack(side="left")
+        ttk.Label(head, text="Shotgun", style="Title.TLabel").pack(side="left")
         self.theme_btn = ttk.Button(head, style="Icon.TButton", command=self._toggle_theme, width=2)
         self.theme_btn.pack(side="right", padx=(px(8), 0))
         self.watch_btn = ttk.Checkbutton(head, variable=self.watch_var, style="Toggle.Toolbutton",
@@ -472,10 +477,10 @@ class App:
             if widget is self.preview:
                 self._placeholder(widget, "Nothing to review yet",
                                   "Copy an @@ACTIONS block in your AI chat.",
-                                  "Sidecar picks it up from the clipboard and shows each action here.")
+                                  "Shotgun picks it up from the clipboard and shows each action here.")
             else:
                 self._placeholder(widget, "No results yet",
-                                  "Whatever Sidecar copies for the chat (results, prompts, notes)",
+                                  "Whatever Shotgun copies for the chat (results, prompts, notes)",
                                   "also appears here.")
         elif diff:
             for i, line in enumerate(text.split("\n")):
@@ -522,7 +527,7 @@ class App:
     # ------------------------------------------------------------------ config / workspace
     def _load_cfg(self) -> dict:
         try:
-            return json.loads(CONFIG.read_text("utf-8"))
+            return json.loads((CONFIG if CONFIG.exists() else OLD_CONFIG).read_text("utf-8"))
         except (OSError, ValueError):
             return {}
 
@@ -548,7 +553,7 @@ class App:
         try:
             self.ws = core.Workspace(d)
         except OSError as e:
-            messagebox.showerror("Sidecar", f"Can't use that folder: {e}")
+            messagebox.showerror("Shotgun", f"Can't use that folder: {e}")
             return
         self.ws_var.set(str(self.ws.root))
         self._save_cfg()
@@ -560,7 +565,7 @@ class App:
 
     def _need_ws(self) -> bool:
         if not self.ws:
-            messagebox.showinfo("Sidecar", "Choose a workspace folder first.")
+            messagebox.showinfo("Shotgun", "Choose a workspace folder first.")
             return False
         return True
 
@@ -740,7 +745,7 @@ class App:
                 text, rec, ok = runner.run_turn(actions, turn, progress=lambda m: self.q.put(("status", m)))
                 self.q.put(("done", (text, ok)))
             except Exception as e:      # last-resort guard so the UI never stays busy
-                self.q.put(("done", (core.MARKER + f" RESULTS (Sidecar crashed: {type(e).__name__}: {e})", False)))
+                self.q.put(("done", (core.MARKER + f" RESULTS (Shotgun crashed: {type(e).__name__}: {e})", False)))
         threading.Thread(target=work, daemon=True).start()
 
     def _drain(self):
@@ -779,7 +784,7 @@ class App:
         if not self._need_ws() or self.busy:
             return
         if not messagebox.askyesno("Undo", "Restore the files changed by the last turn that changed files?\n"
-                                           "Files that turn created are moved to .sidecar/trash."):
+                                           "Files that turn created are moved to .shotgun/trash."):
             return
         res = core.undo_last(self.ws)
         if not res:
