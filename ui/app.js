@@ -488,6 +488,11 @@ const handlers = {
   },
   progress(d) { if (S.pending && d.i != null) setRunState(d.i); },
   output(o) {
+    const setup = { instructions: "Agent instructions copied", prompt: "Session copied" };
+    if (o.kind in setup || o.kind === "context") {   // setup copies aren't part of the chat's activity
+      toast(setup[o.kind] || o.title + " copied");
+      return;
+    }
     if (o.kind === "turn" || o.kind === "reject") { S.pending = null; S.running = false; }
     S.history.unshift(o);
     S.history.length = Math.min(S.history.length, 60);
