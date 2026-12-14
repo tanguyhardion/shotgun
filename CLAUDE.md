@@ -34,7 +34,7 @@ Run the tests both with and without the optional libraries installed. Code paths
 - **The core uses only the standard library; running the window adds only pywebview.** `shotgun_app.py` imports `webview` lazily in `main()` and falls back to `shotgun_app_tk.py`, so the rest of it stays importable and testable without it. The page must work offline: bundle fonts and libraries, no CDNs. Node.js is a build tool only, never needed to run the app. Keep `@ui-sdk/*` pinned (it's beta). Office and PDF libraries are optional: import them lazily behind `importlib.util.find_spec`, with a fallback or a clear "pip install X" error.
 - **A protocol change touches three places together:** the parser and handlers in `shotgun_core.py`, the action docs in `prompt_template.md`, and tests. The AI only knows what the prompt says.
 - **Action failures go back to the AI as text,** never as crashes. Handlers raise `ActionError` with a helpful message (hints for EDIT mismatches, "did you mean" for missing paths). `run_turn` turns any exception into a FAILED block and skips the remaining actions.
-- **Results must stay compact,** because they're pasted into a chat with limited context. Use `truncate()` and keep any new output small.
+- **Results must stay compact,** because they're pasted into a chat with limited context. Inside the `Runner`, cut long text with `_spill()`, which also saves the full text to `.shotgun/out/` and tells the AI how to READ it; plain `truncate()` elsewhere. Keep any new output small.
 - **Page CSS goes inside `@layer`**, and the layer order is fixed by the `<style>` in `web/index.html`: unlayered rules would override the glass components' classes.
 - **Anything Shotgun puts on the clipboard starts with `MARKER` (`### SHOTGUN`).** The clipboard watcher ignores text starting with it, which is what stops Shotgun from re-parsing its own results or the instructions, since both contain `@@ACTIONS` examples. Keep that prefix on any new clipboard output. `OWN_MARKERS` also ignores the old `### SIDECAR`.
 - **File actions are confined to the workspace** and can't touch `.shotgun/` (`Workspace.resolve`). PS and PY scripts are NOT confined; approval is the safeguard. Don't weaken the path guard.
@@ -58,7 +58,10 @@ A locked-down work laptop: Microsoft Office is installed, only pip packages can 
 - `snapshots/turnNNNN/`: backups plus `record.json`. The last 20 are kept.
 - `trash/`: files removed by DELETE and by undo.
 - `tmp/`: script files.
+- `out/`: the full text of outputs cut short in the results (`turnNNNN_aN[_stdout|_stderr].txt`, `turnNNNN_all.txt` for the whole message), pruned with the snapshots. The one place `Workspace.resolve` lets READ in (`allow_out`); everything else in `.shotgun/` stays off limits.
 - `log.md`: every turn's actions and results.
+
+The workspace's `SHOTGUN.md` is the AI's project memory: `build_session_header` includes it (capped at `Settings.memory_chars`). It's an ordinary workspace file, changed with EDIT/WRITE.
 
 App settings are stored in `~\.shotgun_app.json`.
 

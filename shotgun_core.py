@@ -27,6 +27,8 @@ MARKER = "### SHOTGUN"            # clipboard text starting with this is ours: n
 # the app was called Sidecar: its clipboard text is still ours, and its folder is migrated
 OWN_MARKERS = (MARKER, "### SIDECAR")
 SHOTGUN_DIR = ".shotgun"
+OUT_DIR = "out"                   # .shotgun/out: full text of results cut short; the one part READ may open
+MEMORY_FILE = "SHOTGUN.md"        # project memory: added to the session message, kept up to date by the AI
 OLD_DIR = ".sidecar"
 SKIP_DIRS = {SHOTGUN_DIR, OLD_DIR, ".git", "node_modules", "__pycache__", ".venv", "venv", ".idea", ".vscode"}
 SKILLS_DIR = Path(__file__).resolve().parent / "skills"
@@ -45,6 +47,7 @@ IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff"}
 class Settings:
     max_output_chars: int = 12000      # per action, before head/tail truncation
     max_total_chars: int = 60000       # whole results message
+    memory_chars: int = 8000           # SHOTGUN.md shown in the session message
     default_timeout: int = 120         # seconds, PS and PY
     max_timeout: int = 1800
     snapshot_limit_mb: int = 200       # full-workspace snapshot before scripts, if smaller
@@ -220,7 +223,7 @@ class Workspace:
                 pass                        # in use: start fresh, leave the old folder alone
         self.meta.mkdir(exist_ok=True)
 
-    def resolve(self, p: str, must_exist=False) -> Path:
+    def resolve(self, p: str, must_exist=False, allow_out=False) -> Path:
         if not p or not p.strip():
             raise ActionError("missing path")
         pp = Path(p.strip().strip('"'))
@@ -229,7 +232,11 @@ class Workspace:
             raise ActionError(f"path is outside the workspace: {p}")
         rel = full.relative_to(self.root)
         if rel.parts and rel.parts[0].lower() in (SHOTGUN_DIR, OLD_DIR):
-            raise ActionError("the .shotgun folder is reserved for Shotgun")
+            # READ may open the full outputs Shotgun saved there, nothing else
+            if not (allow_out and len(rel.parts) == 3 and rel.parts[0].lower() == SHOTGUN_DIR
+                    and rel.parts[1].lower() == OUT_DIR):
+                raise ActionError("the .shotgun folder is reserved for Shotgun"
+                                  + (" (READ can open the saved outputs in .shotgun/out)" if allow_out else ""))
         if must_exist and not full.exists():
             raise ActionError(f"not found: {p}" + self._suggest(full.name))
         return full
@@ -567,6 +574,12 @@ def prune_snapshots(ws: Workspace, keep=20):
     if snaps.exists():
         for d in sorted(snaps.glob("turn*"))[:-keep]:
             shutil.rmtree(d, ignore_errors=True)
+    out = ws.meta / OUT_DIR
+    if out.exists():        # saved outputs of the last `keep` turns
+        turns = sorted({f.name[:8] for f in out.glob("turn*.txt")})
+        for f in out.glob("turn*.txt"):
+            if f.name[:8] in turns[:-keep]:
+                f.unlink(missing_ok=True)
 
 
 # --------------------------------------------------------------------------- processes
@@ -608,11 +621,24 @@ def run_process(cmd, cwd, timeout, env=None):
 
 # --------------------------------------------------------------------------- running actions
 
-def truncate(s: str, limit: int) -> str:
+def truncate(s: str, limit: int, saved: str | None = None) -> str:
+    """Keep the head and tail of s. With saved (the workspace-relative path of a file holding all of s),
+    the cut says which lines are missing and how to READ them."""
     if len(s) <= limit:
         return s
     head, tail = s[: int(limit * 0.6)], s[-int(limit * 0.4):]
-    return f"{head}\n... [{len(s) - len(head) - len(tail):,} characters cut by Shotgun] ...\n{tail}"
+    cut = f"{len(s) - len(head) - len(tail):,} characters cut by Shotgun"
+    if saved:
+        total = s.count("\n") + 1
+        first = head.count("\n") + 1                       # the line the cut starts in
+        last = total - tail.count("\n")                     # the line the tail starts in
+        missing = max(1, last - first + 1)
+        fits = max(20, int(limit * 0.9 / (len(s) / total + 8)))    # lines one READ result can show
+        cut += (f"; full output ({total} lines) saved: READ path=\"{saved}\" offset={first} "
+                f"limit={min(missing, fits)}")
+        if missing > fits:
+            cut += f", then the next offset, up to line {last}"
+    return f"{head}\n... [{cut}] ...\n{tail}"
 
 
 def _diff(old: str, new: str, name: str, max_lines=80) -> str:
@@ -669,12 +695,30 @@ def _edit_hint(text: str, old: str) -> str:
 class Runner:
     def __init__(self, ws: Workspace, settings: Settings | None = None, attach_cb=None):
         self.ws, self.s, self.attach_cb = ws, settings or Settings(), attach_cb
+        self._where = None          # (turn, action number) while a turn runs: names saved outputs
+
+    def _spill(self, text: str, limit: int, part: str = "") -> str:
+        """Truncate text for the chat; when it's cut, keep all of it in .shotgun/out so the AI can READ it."""
+        if len(text) <= limit:
+            return text
+        saved = None
+        if self._where:
+            turn, i = self._where
+            name = f"turn{turn:04d}_" + (f"a{i}" if i else "all") + (f"_{part}" if part else "") + ".txt"
+            try:
+                d = self.ws.meta / OUT_DIR
+                d.mkdir(exist_ok=True)
+                (d / name).write_text(text, "utf-8")
+                saved = f"{SHOTGUN_DIR}/{OUT_DIR}/{name}"
+            except OSError:
+                pass
+        return truncate(text, limit, saved)
 
     # ---- each action returns (ok, output)
     def do_read(self, a, rec):
         if not a.path:
             return self._read_many(a)
-        full = self.ws.resolve(a.path, must_exist=True)
+        full = self.ws.resolve(a.path, must_exist=True, allow_out=True)
         if full.is_dir():
             return self.do_list(Action("LIST", {"path": a.path}), rec)
         lines, desc = extract_lines(full)
@@ -885,9 +929,9 @@ class Runner:
         if note:
             parts.append(note)
         if out.strip():
-            parts.append("stdout:\n" + truncate(out.rstrip(), self.s.max_output_chars))
+            parts.append("stdout:\n" + self._spill(out.rstrip(), self.s.max_output_chars, "stdout"))
         if err.strip():
-            parts.append("stderr:\n" + truncate(err.rstrip(), self.s.max_output_chars // 2))
+            parts.append("stderr:\n" + self._spill(err.rstrip(), self.s.max_output_chars // 2, "stderr"))
         if not out.strip() and not err.strip():
             parts.append("(no output)")
         changes = [f"{k}: {', '.join(v[:30])}" + (f" (+{len(v) - 30} more)" if len(v) > 30 else "")
@@ -936,6 +980,7 @@ class Runner:
                 continue
             if progress:
                 progress(f"Running {i}/{len(actions)}: {a.label()}")
+            self._where = (turn, i)
             try:
                 ok, out = handlers[a.kind](a, rec)
             except ActionError as e:
@@ -943,9 +988,10 @@ class Runner:
             except Exception as e:  # unexpected: report it to the AI rather than crash
                 ok, out = False, f"{type(e).__name__}: {e}"
             status = "ok" if ok else "FAILED"
+            # scripts cut stdout and stderr themselves; leave room for both plus the summary lines
             limit = (45000 if a.kind == "SKILL" else 30000 if a.kind == "READ" and not a.path
-                     else self.s.max_output_chars)
-            blocks.append(f"[{i}] {a.label()}  -> {status}\n{truncate(out, limit)}")
+                     else self.s.max_output_chars * 2 if a.kind in ("PS", "PY") else self.s.max_output_chars)
+            blocks.append(f"[{i}] {a.label()}  -> {status}\n{self._spill(out, limit)}")
             if not ok:
                 failed.append(i)
         rec.persist()
@@ -957,7 +1003,9 @@ class Runner:
         text = (f"{MARKER} RESULTS (turn {turn}: {summary})\n\n" + "\n\n".join(blocks)
                 + "\n\n### END RESULTS: continue with the next @@ACTIONS block, or, if the task is done, "
                   "reply to the user with a summary and no block.")
-        text = truncate(text, self.s.max_total_chars)
+        self._where = (turn, 0)
+        text = self._spill(text, self.s.max_total_chars)
+        self._where = None
         self._log(turn, actions, text)
         return text, rec, not failed
 
@@ -1113,6 +1161,24 @@ def workspace_map(ws: Workspace, depth=2) -> str:
     return truncate(out, 6000)
 
 
+def project_memory(ws: Workspace, settings: Settings | None = None) -> str:
+    """SHOTGUN.md at the workspace root, for the session message: what the AI should know about this
+    project in every chat. Empty when there's none."""
+    f = ws.root / MEMORY_FILE
+    if not f.is_file():
+        return ""
+    try:
+        text, _, _ = read_text_file(f)
+    except (ActionError, OSError):
+        return ""
+    limit = (settings or Settings()).memory_chars
+    text = text.strip()
+    if len(text) > limit:
+        text = text[:limit].rstrip() + (f"\n... [cut at {limit:,} characters: READ {MEMORY_FILE} for the rest, "
+                                        "and make it shorter]")
+    return text
+
+
 def build_instructions(template_path: Path) -> tuple[str, str]:
     """The part of the session prompt that doesn't depend on the workspace or the machine: it can be
     saved once as a web AI's agent/project instructions. Returns (text, version). The version is a
@@ -1133,6 +1199,10 @@ def build_session_header(ws: Workspace, version: str, settings: Settings | None 
         "",
         "## Workspace: top levels",
         workspace_map(ws),
+        "",
+        f"## Project memory ({MEMORY_FILE})",
+        project_memory(ws, settings) or f"(none yet: create {MEMORY_FILE} when you learn something "
+                                          "worth keeping for the next chats)",
         "",
         "If the user gave you a task together with this message, start on it. "
         'Otherwise reply "Ready." and wait for the task.',

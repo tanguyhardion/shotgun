@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import json
+import re
 import shotgun_core as core
 
 
@@ -149,6 +150,47 @@ class FileTests(Base):
             text, ok = self.run_block(f'@@WRITE path="{p}"', "x", "@@END")
             self.assertFalse(ok, p)
 
+    def test_long_output_saved_and_readable(self):
+        rows = [f"row {n:05d} " + "x" * 40 for n in range(1, 3001)]
+        (self.dir / "big.txt").write_text("\n".join(rows), "utf-8")
+        text, ok = self.run_block('@@READ path="big.txt" limit=3000')
+        self.assertTrue(ok)
+        m = re.search(r'saved: READ path="(\.shotgun/out/turn0001_a1\.txt)" offset=(\d+) limit=(\d+), '
+                      r'then the next offset, up to line (\d+)', text)
+        self.assertIsNotNone(m, text[-2000:])
+        saved, off, lim, last = m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))
+        self.assertNotIn("row 01500", text)               # cut from the chat...
+        full = (self.dir / saved).read_text("utf-8").split("\n")
+        self.assertIn("row 01500", "\n".join(full))       # ...kept on disk
+        self.assertIn(full[off - 1].strip()[-20:], text)  # the cut starts in line `off`...
+        self.assertIn(full[last - 1].strip()[-20:], text)  # ...and ends in line `last`
+        # READ may open .shotgun/out, and the suggested slice fits in one result, uncut
+        text, ok = self.run_block(f'@@READ path="{saved}" offset={off} limit={lim}')
+        self.assertTrue(ok, text)
+        self.assertNotIn("cut by Shotgun", text)
+        self.assertIn(f"row {off:05d}", text)
+        # only READ, and only .shotgun/out
+        for act in (f'@@DELETE path="{saved}"', '@@READ path=".shotgun/state.json"', '@@LIST path=".shotgun/out"'):
+            text, ok = self.run_block(act)
+            self.assertFalse(ok, act)
+        text, ok = self.run_block(f'@@WRITE path="{saved}"', "x", "@@END")
+        self.assertFalse(ok)
+        # short outputs save nothing
+        self.run_block('@@READ path="big.txt" limit=5')
+        self.assertEqual(len(list((self.ws.meta / core.OUT_DIR).iterdir())), 1)
+
+    def test_script_output_saved_and_pruned(self):
+        text, ok = self.run_block("@@PY", "for n in range(5000): print('line', n)", "@@END")
+        self.assertTrue(ok)
+        self.assertIn('.shotgun/out/turn0001_a1_stdout.txt', text)
+        self.assertIn("workspace changes: none", text)    # the summary survives the cut
+        out = self.ws.meta / core.OUT_DIR
+        self.assertIn("line 2500", (out / "turn0001_a1_stdout.txt").read_text("utf-8"))
+        for n in range(2, 30):
+            (out / f"turn{n:04d}_a1.txt").write_text("x", "utf-8")
+        core.prune_snapshots(self.ws)
+        self.assertEqual(sorted(f.name[:8] for f in out.iterdir())[0], "turn0010")
+
     def test_office_write_refused(self):
         text, ok = self.run_block('@@WRITE path="a.docx"', "x", "@@END")
         self.assertIn("use PY", text) if False else self.assertIn("with PY", text)
@@ -268,6 +310,12 @@ class SkillAndPromptTests(Base):
         self.assertIn("PowerShell 5", h)
         self.assertIn("Microsoft Office (COM): ", h)
         self.assertNotIn("@@ACTIONS", h)
+        self.assertIn("## Project memory (SHOTGUN.md)\n(none yet", h)
+        (self.dir / "SHOTGUN.md").write_text("# Notes\n- build with make.cmd\n" + "y" * 9000, "utf-8")
+        h = core.build_session_header(self.ws, version)
+        self.assertIn("- build with make.cmd", h)
+        self.assertIn("cut at 8,000 characters", h)
+        self.assertNotIn("y" * 8500, h)
         self.assertIn("## Office through COM", text)
         self.assertNotIn("Microsoft Office (COM): ", text)
         # the version follows the template

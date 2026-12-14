@@ -34,7 +34,9 @@ python shotgun_app.py
 ```
 1. Click **Choose folder…** (or the workspace chip at the top) and pick a folder. The AI can only touch files inside it.
 2. Once: click **Copy agent instructions** in the sidebar and paste them into a saved agent's instructions in your AI (an "agent", "project" or "gem": reusable instructions every chat with it gets). They teach the AI the protocol, the rules and the available skills, and hold nothing specific to a folder or a machine.
-3. For each chat: click **Copy session**, paste it into a new chat with the agent, and add your task. The session message holds what changes: the workspace path, your machine's setup (Windows, PowerShell, Python, which libraries and tools are installed) and the folder layout.
+3. For each chat: click **Copy session**, paste it into a new chat with the agent, and add your task. The session message holds what changes: the workspace path, your machine's setup (Windows, PowerShell, Python, which libraries and tools are installed), the folder layout and the project memory.
+
+   **Project memory:** `SHOTGUN.md` at the top of the workspace is the AI's notes between chats (what the project is, conventions, what worked, your preferences). Every session message includes it (up to 8000 characters), and the AI keeps it up to date with `EDIT`. You can edit it yourself, or ask the AI to "remember" something.
 
    The instructions carry a version (`v1a2b3c`). If Shotgun's prompt or skills change, **Copy session** says your agent's instructions are out of date, and the AI mentions it too: copy them again and update the agent.
 4. When the AI answers with an action block, click the code block's **copy** button. Shotgun picks it up from the clipboard, comes to the front and lists each action for review. Step through them with ↑/↓: edits and overwrites show as a diff with line numbers, scripts show the full code, and actions that will fail as written are flagged before you run anything.
@@ -63,6 +65,8 @@ To give the AI files, you can:
 | `SKILL name file` | Load a skill guide from `skills\` |
 
 Actions run in order. When one fails, the rest are skipped, and the results tell the AI why.
+
+When an output is too long for the chat, the results keep its start and end, and the full text is saved in `.shotgun\out\` (for the last 20 turns). The results say which lines were cut, so the AI can `READ` them from there instead of running the action again. That folder is the only part of `.shotgun` the AI can read.
 
 ## Safety
 - **Approval modes** (top right): *Ask* (default), *Auto read-only* (runs turns that only read), or *Auto all*. Keep "ask" until you trust the flow.

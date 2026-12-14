@@ -10,10 +10,10 @@ Tick items here as they ship.
 - [x] **Bigger read turns.** `READ pattern="..."` reads every matching file in one action (several READ lines already worked); `GREP context=N` shows lines around each match.
 
 ## 2. What Claude Code has that the agent lacks
-- [ ] **Project memory.** A `SHOTGUN.md` in the workspace, added to the session message automatically; the agent updates it with `EDIT`. (CLAUDE.md)
+- [x] **Project memory.** A `SHOTGUN.md` in the workspace, added to the session message automatically; the agent updates it with `EDIT`. (CLAUDE.md)
 - [ ] **Task list.** `@@TODO`: Shotgun keeps the list, shows it in the window and sends it back with each result, so long tasks stay on track. (TodoWrite)
 - [ ] **Hand-off to a new chat.** A "Continue in new chat" button builds a summary from `log.md`, the task list and the files changed, for when the chat's context fills up. (/compact, resume)
-- [ ] **Full output kept on disk.** When a result is cut short, the full text goes to `.shotgun/out/` and the result says where, so the AI can `READ` the rest instead of re-running.
+- [x] **Full output kept on disk.** When a result is cut short, the full text goes to `.shotgun/out/` and the result says where, so the AI can `READ` the rest instead of re-running.
 - [ ] **Ask the user.** `@@ASK` with options: Shotgun shows buttons, the answer goes back as the result. (AskUserQuestion)
 - [ ] **Plan approval.** `@@PLAN` shows a plan for the user to approve or comment on before anything runs. (Plan mode)
 - [ ] **Long-running processes.** `PS`/`PY` with `background=true`, plus `@@OUTPUT id` and `@@STOP id`, for long scripts and servers.
