@@ -28,7 +28,7 @@ Run the tests both with and without the optional libraries installed. Code paths
 
 ## Git
 - Repository: https://github.com/tanguyhardion/shotgun (private), branch `main`.
-- **Never commit or push until the user has approved it.** When a change is ready (tests pass with and without the optional libraries and, for UI changes, `ui/` is rebuilt and the page checks out), report it and wait. Once approved, commit straight to `main`: no feature branches or pull requests.
+- **Commit and push as soon as a change is ready, without asking:** tests pass with and without the optional libraries and, for UI changes, `ui/` is rebuilt and the page checks out. Only hold off when the user explicitly asks you to wait. Commit straight to `main`: no feature branches or pull requests.
 
 ## Rules
 - **The core uses only the standard library; running the window adds only pywebview.** `shotgun_app.py` imports `webview` lazily in `main()` and falls back to `shotgun_app_tk.py`, so the rest of it stays importable and testable without it. The page must work offline: bundle fonts and libraries, no CDNs. Node.js is a build tool only, never needed to run the app. Keep `@ui-sdk/*` pinned (it's beta). Office and PDF libraries are optional: import them lazily behind `importlib.util.find_spec`, with a fallback or a clear "pip install X" error.
