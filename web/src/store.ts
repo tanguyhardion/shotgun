@@ -89,12 +89,14 @@ export type State = {
   procs: Proc[]
   status: { msg: string; kind: string }
   modal: ModalRequest | null
+  /** The help dialog (the ? in the top bar). */
+  help: boolean
 }
 
 let state: State = {
   ready: false, ws: null, view: 'idle', pending: null, block: 0, sel: 0, running: false, at: null,
   history: [], shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], watch: true, mode: 0, back: 0, theme: 'light',   // as the page's CSS starts, until boot() applies the saved theme
-  status: { msg: 'Starting…', kind: 'idle' }, modal: null,
+  status: { msg: 'Starting…', kind: 'idle' }, modal: null, help: false,
 }
 const listeners = new Set<() => void>()
 const set = (patch: Partial<State>) => {
@@ -213,6 +215,7 @@ export const cmd = {
     const ws = await api.choose_workspace()
     if (ws) home({ ws })
   },
+  setHelp: (help: boolean) => set({ help }),
   openWs: () => void api.open_workspace(),
   prompt: () => void api.copy_session(),
   handoff: () => void api.copy_handoff(),

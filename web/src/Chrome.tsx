@@ -64,6 +64,9 @@ export function TopBar() {
         <span className="watch" title="Pick up @@ACTIONS blocks from the clipboard">
           <Switch size="sm" label="Watch clipboard" labelSide="left" checked={s.watch} onChange={cmd.setWatch} color="#1f9d63" />
         </span>
+        <button type="button" className="help-btn" aria-label="Help" title="How Shotgun works" onClick={() => cmd.setHelp(true)}>
+          <Icon name="help" />
+        </button>
         <GlassButton className="w-10 !px-0" aria-label="Switch light or dark" title="Switch light / dark" onClick={() => void cmd.toggleTheme()}>
           <Icon name={s.theme === 'dark' ? 'sun' : 'moon'} />
         </GlassButton>

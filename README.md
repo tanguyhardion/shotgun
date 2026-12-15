@@ -49,6 +49,8 @@ python shotgun_app.py
 
 Everything Shotgun copied for the chat this session (turns, rejections, undo notes, prompts) is listed under **Activity** in the sidebar; click one to see it again or **Copy again**.
 
+The **?** at the top right opens a short in-app guide to all of this.
+
 The window follows the Windows light/dark setting; the sun/moon button at the top right switches it and remembers your choice.
 
 To give the AI files, you can:

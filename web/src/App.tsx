@@ -4,6 +4,7 @@ import { GlassToaster } from '@/components/liquid-glass/glass-toast'
 
 import { Sidebar, StatusBar, TopBar } from './Chrome'
 import { Dialogs } from './Dialogs'
+import { Help } from './Help'
 import { cmd, getState, useStore } from './store'
 import { Idle, Setup } from './views/Home'
 import { Results } from './views/Results'
@@ -11,7 +12,7 @@ import { Review } from './views/Review'
 
 function onKey(e: KeyboardEvent) {
   const s = getState()
-  if (s.modal) return
+  if (s.modal || s.help) return
   if (e.key === 'Enter' && e.ctrlKey) {
     e.preventDefault()
     void cmd.run()
@@ -57,6 +58,7 @@ export function App() {
         <StatusBar />
       </div>
       <Dialogs />
+      <Help />
       {/* Shotgun toasts often, so the page does not lean in for each one. */}
       <GlassToaster side="bottom" align="end" gather={false} offset={40} />
     </>

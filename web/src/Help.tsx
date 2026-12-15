@@ -1,0 +1,75 @@
+// The help dialog: what Shotgun is for and how to use it. Opened by the ? in the top bar.
+import {
+  GlassDialog, GlassDialogContent, GlassDialogDescription, GlassDialogFooter, GlassDialogTitle,
+} from '@/components/liquid-glass/glass-dialog'
+
+import { cmd, useStore } from './store'
+
+export function Help() {
+  const { help } = useStore()
+  return (
+    <GlassDialog open={help} onOpenChange={(open: boolean) => { if (!open) cmd.setHelp(false) }}>
+      <GlassDialogContent className="dialog-wide">
+        <div className="dialog-body">
+          <GlassDialogTitle>How Shotgun works</GlassDialogTitle>
+          <GlassDialogDescription>
+            Shotgun lets an AI you only use in a web browser (ChatGPT, Claude, Gemini…) work on files on this PC,
+            the way a coding agent would. You stay in between: you see everything before it runs.
+          </GlassDialogDescription>
+          <div className="help-scroll">
+            <h3>The loop</h3>
+            <ol>
+              <li>The AI writes an <code>@@ACTIONS</code> block in the chat: read this file, edit that one, run this script…</li>
+              <li>You click the code block's <b>copy</b> button. Shotgun sees it on the clipboard and comes to the front.</li>
+              <li>You review each action (diffs for edits, full code for scripts), then <b>Run turn</b> or <b>Reject…</b> with a reason.</li>
+              <li>The results go on your clipboard. Paste them back into the chat, and the AI carries on.</li>
+            </ol>
+
+            <h3>Getting started</h3>
+            <ol>
+              <li><b>Pick a folder</b> (the workspace chip at the top). The AI's file actions can't leave it.</li>
+              <li><b>Once:</b> click <b>Copy agent instructions</b> and paste them into a saved agent, project or gem in your AI,
+                so every chat with it knows the protocol. Copy them again when Shotgun says they're out of date.</li>
+              <li><b>Each chat:</b> click <b>Copy session</b>, paste it into a new chat with that agent, and write your task after it.</li>
+            </ol>
+
+            <h3>Approval mode (top bar)</h3>
+            <ul>
+              <li><b>Ask:</b> every turn waits for you. Start here.</li>
+              <li><b>Auto read-only:</b> turns that only read files run on their own.</li>
+              <li><b>Auto all:</b> everything runs as soon as it's copied, scripts included. Only if you trust the task.</li>
+            </ul>
+            <p>Questions (<code>@@ASK</code>) and plans (<code>@@PLAN</code>) always wait for you, whatever the mode.</p>
+
+            <h3>After a run (sidebar)</h3>
+            <p><b>Copy</b> puts the results on the clipboard and switches back to the chat. <b>Paste</b> also pastes them into the
+              message box. <b>Send</b> pastes and presses Enter for you: with Auto all, the loop runs hands-free.</p>
+
+            <h3>Safety</h3>
+            <ul>
+              <li><b>Undo last turn</b> restores the files a turn changed. Shotgun backs up before every change; the last 20 turns are kept.</li>
+              <li>PowerShell and Python scripts are <b>not</b> confined to the folder: they run with your permissions. Read them before running.</li>
+              <li>Files the AI reads can contain text that tries to steer it. Reviewing each turn is your protection.</li>
+            </ul>
+
+            <h3>Handy</h3>
+            <ul>
+              <li><b>Continue in new chat:</b> when the chat gets too long, copies a summary (goal, task list, files changed) for a fresh chat.</li>
+              <li><b>Share files…</b> pastes a text extract of files into the chat. You can also just attach them to the chat.</li>
+              <li><b>Activity</b> lists everything Shotgun copied this session; click one to see it or copy it again.</li>
+              <li><code>SHOTGUN.md</code> in the folder is the AI's memory between chats. Edit it, or ask the AI to "remember" something.</li>
+              <li>Keys: <kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs the turn, <kbd>↑</kbd>/<kbd>↓</kbd> step through actions, <kbd>1</kbd>–<kbd>8</kbd> pick an answer.</li>
+            </ul>
+
+            <h3>Nothing happens when I copy a block?</h3>
+            <p>Check that <b>Watch clipboard</b> is on (top right) and that the copied text contains <code>@@ACTIONS</code>.
+              If the AI wrote it oddly, say so in the chat: Shotgun's error message tells it what went wrong.</p>
+          </div>
+          <GlassDialogFooter>
+            <button type="button" className="dialog-btn solid" autoFocus onClick={() => cmd.setHelp(false)}>Got it</button>
+          </GlassDialogFooter>
+        </div>
+      </GlassDialogContent>
+    </GlassDialog>
+  )
+}
