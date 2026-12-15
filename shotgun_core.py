@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import codecs
 import difflib
+import filecmp
 import hashlib
 import importlib.util
 import json
@@ -33,16 +34,18 @@ OLD_DIR = ".sidecar"
 SKIP_DIRS = {SHOTGUN_DIR, OLD_DIR, ".git", "node_modules", "__pycache__", ".venv", "venv", ".idea", ".vscode"}
 SKILLS_DIR = Path(__file__).resolve().parent / "skills"
 # change nothing in the workspace
-READ_ONLY = {"READ", "LIST", "GLOB", "GREP", "SKILL", "TODO", "ASK", "PLAN", "OUTPUT"}
+READ_ONLY = {"READ", "LIST", "GLOB", "GREP", "SKILL", "TODO", "ASK", "PLAN", "OUTPUT", "DIFF"}
 BLOCK_ACTIONS = {"WRITE", "EDIT", "PS", "PY", "TODO", "ASK", "PLAN"}
-LINE_ACTIONS = {"READ", "LIST", "GLOB", "GREP", "DELETE", "ATTACH", "SKILL", "OUTPUT", "STOP"}
+LINE_ACTIONS = {"READ", "LIST", "GLOB", "GREP", "DELETE", "ATTACH", "SKILL", "OUTPUT", "STOP",
+                "MOVE", "COPY", "MKDIR", "DIFF"}
 ALL_ACTIONS = BLOCK_ACTIONS | LINE_ACTIONS
 INTERACTIVE = {"ASK", "PLAN"}     # need the user: a block with one never runs on its own
 REQUIRED = {"READ": "path", "WRITE": "path", "EDIT": "path", "DELETE": "path",
             "ATTACH": "path", "GLOB": "pattern", "GREP": "pattern", "SKILL": "name", "ASK": "question",
-            "STOP": "id"}
+            "STOP": "id", "MOVE": "path", "COPY": "path", "MKDIR": "path"}
 OFFICE_EXT = {".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".pdf"}
 LEGACY_EXT = {".doc", ".xls", ".ppt"}
+PICTURE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp"}     # ATTACH pastes these into the chat
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff"}
 TODO_MAX = 30                     # items in the task list
 ASK_MAX = 8                       # options in a question
@@ -237,6 +240,8 @@ def parse(text: str):
         if need and not act.attrs.get(need):
             raise ParseError(f'line {act.line}: @@{kind} needs {need}="..."'
                              + (' (or pattern="..." to read several files)' if kind == "READ" else ""))
+        if kind in ("MOVE", "COPY") and not act.attrs.get("to"):
+            raise ParseError(f'line {act.line}: @@{kind} needs to="..." (where the file or folder goes)')
         actions.append(act)
     if not actions:
         raise ParseError("the action block is empty")
@@ -390,14 +395,18 @@ class Workspace:
 
 def read_text_file(path: Path):
     """Return (text with \\n newlines, encoding, newline). Raises ActionError if binary."""
-    data = path.read_bytes()
+    return decode_text(path.read_bytes(), path.name)
+
+
+def decode_text(data: bytes, name: str):
+    """read_text_file for bytes already read (a backup, a file from git)."""
     if data.startswith(codecs.BOM_UTF8):
         enc = "utf-8-sig"
     elif data.startswith(codecs.BOM_UTF16_LE) or data.startswith(codecs.BOM_UTF16_BE):
         enc = "utf-16"
     else:
         if b"\x00" in data[:8192]:
-            raise ActionError(f"{path.name} is a binary file ({len(data):,} bytes); use PY to work with it")
+            raise ActionError(f"{name} is a binary file ({len(data):,} bytes); use PY to work with it")
         enc = "utf-8"
     try:
         text = data.decode(enc)
@@ -728,6 +737,65 @@ def run_process(cmd, cwd, timeout, env=None):
     return p.returncode, dec(out), _clean_clixml(dec(err)), time.time() - t0, timed_out
 
 
+# --------------------------------------------------------------------------- git
+
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"     # git's empty tree: the base before a first commit
+
+
+def git(ws, *args, timeout=20, text=True):
+    """Run git in the workspace. Returns (code, stdout, stderr), or None when git isn't installed.
+    stdout is bytes with text=False."""
+    exe = shutil.which("git")
+    if not exe:
+        return None
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    try:
+        p = subprocess.run([exe, "-c", "core.quotepath=off", *args], cwd=str(ws.root), env=env,
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, creationflags=flags)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    dec = lambda b: b.decode("utf-8", "replace").replace("\r\n", "\n")
+    return p.returncode, dec(p.stdout) if text else p.stdout, dec(p.stderr)
+
+
+def in_git_repo(ws) -> bool:
+    """A .git folder (or file, for worktrees) in the workspace or above it."""
+    return any((d / ".git").exists() for d in (ws.root, *ws.root.parents))
+
+
+def git_section(ws) -> str:
+    """The session message's Git section: branch, uncommitted changes, last commits. Empty when the
+    workspace isn't in a Git repository."""
+    if not in_git_repo(ws):
+        return ""
+    r = git(ws, "status", "--short", "--branch", "--", ".")
+    if r is None:
+        return "The workspace is in a Git repository, but git isn't installed: Shotgun can't show its state."
+    code, out, err = r
+    if code != 0:
+        return f"The workspace looks like a Git repository, but git status failed: {truncate(err.strip(), 300)}"
+    lines = out.rstrip("\n").split("\n")
+    branch = lines[0][3:] if lines and lines[0].startswith("## ") else "?"
+    changes = [l for l in lines[1:] if l.strip()]
+    top = git(ws, "rev-parse", "--show-toplevel", "--show-prefix")
+    parts = []
+    if top and top[0] == 0:
+        root, _, prefix = top[1].partition("\n")
+        if prefix.strip():
+            parts.append(f"Repository: {Path(root.strip())} (the workspace is its folder {prefix.strip().rstrip('/')})")
+    parts.append(f"Branch: {branch.replace('...', ', tracking ')}")
+    if changes:
+        more = f"\n... {len(changes) - 30} more" if len(changes) > 30 else ""
+        parts.append(f"Uncommitted changes ({len(changes)}; git status --short):\n" + "\n".join(changes[:30]) + more)
+    else:
+        parts.append("No uncommitted changes.")
+    log = git(ws, "log", "-5", "--format=%h %s (%cr)", "--", ".")
+    if log and log[0] == 0 and log[1].strip():
+        parts.append("Last commits:\n" + log[1].rstrip())
+    return "\n".join(parts)
+
+
 class Background:
     """Processes started by PS/PY background=true. They outlive the turn that starts them, not
     Shotgun: stop_all() runs when the app closes. Output goes to .shotgun/out/bg_<id>.log, which
@@ -942,6 +1010,7 @@ class Runner:
         self.bg = background or BACKGROUND
         self._where = None          # (turn, action number) while a turn runs: names saved outputs
         self._changed: list[str] = []   # files the turn's actions changed, for the history
+        self._shadow: dict = {}
 
     def _spill(self, text: str, limit: int, part: str = "") -> str:
         """Truncate text for the chat; when it's cut, keep all of it in .shotgun/out so the AI can READ it."""
@@ -1050,22 +1119,40 @@ class Runner:
         pat = a.attrs.get("glob", "**/*").replace("\\", "/")
         ctx = _int(a, "context", 0, lo=0, hi=10)
         cap = 200
-        out, nmatch, nfiles = [], 0, 0
+        out, nmatch, nfiles, office, unread, late = [], 0, 0, 0, [], 0
+        budget = time.monotonic() + 20       # seconds spent extracting Office and PDF text, at most
         for f in self.ws.root.glob(pat):
             rel = f.relative_to(self.ws.root)
+            ext = f.suffix.lower()
             if (not f.is_file() or any(p.lower() in SKIP_DIRS for p in rel.parts)
-                    or f.suffix.lower() in OFFICE_EXT | IMAGE_EXT or f.stat().st_size > 5_000_000):
+                    or ext in IMAGE_EXT | LEGACY_EXT or f.name.startswith("~$")):
                 continue
-            try:
-                text, _, _ = read_text_file(f)
-            except (ActionError, OSError):
-                continue
-            lines = text.split("\n")
+            size = f.stat().st_size
+            if ext in OFFICE_EXT:       # the lines of READ's text extract, so the numbers match READ's
+                if size > 50_000_000:
+                    continue
+                if time.monotonic() > budget:
+                    late += 1
+                    continue
+                try:
+                    lines, _ = extract_lines(f)
+                except Exception:
+                    unread.append(rel.as_posix())
+                    continue
+            else:
+                if size > 5_000_000:
+                    continue
+                try:
+                    text, _, _ = read_text_file(f)
+                except (ActionError, OSError):
+                    continue
+                lines = text.split("\n")
             hits = [n for n, l in enumerate(lines) if rx.search(l)][:cap - nmatch]
             if not hits:
                 continue
             nfiles += 1
             nmatch += len(hits)
+            office += ext in OFFICE_EXT
             name, shown = rel.as_posix(), -1
             for n in hits:      # like grep -n -C: "file:12: match", "file-11- context", "--" between groups
                 lo, hi = max(n - ctx, shown + 1), min(n + ctx, len(lines) - 1)
@@ -1078,8 +1165,16 @@ class Runner:
             if nmatch >= cap:
                 out.append(f"... (stopped at {cap} matches)")
                 break
-        note = "\n(GREP skips Office/PDF files; use PY to search those)"
-        return True, (f"{nmatch} match(es) in {nfiles} file(s)\n" + "\n".join(out) if out else "no matches") + note
+        notes = []
+        if office:
+            notes.append("(in Word, Excel, PowerPoint and PDF files, line numbers are those of READ's text extract)")
+        if late:
+            notes.append(f"(skipped {late} Office/PDF file(s): extracting text took too long; narrow it with glob=)")
+        if unread:
+            notes.append(f"(couldn't extract text from: {', '.join(unread[:10])}" + (" ..." if len(unread) > 10 else "")
+                         + "; READ one to see why)")
+        res = f"{nmatch} match(es) in {nfiles} file(s)\n" + "\n".join(out) if out else "no matches"
+        return True, "\n".join([res] + notes)
 
     def do_write(self, a, rec):
         full = self.ws.resolve(a.path)
@@ -1128,11 +1223,235 @@ class Runner:
         shutil.move(str(full), str(dest))
         return True, f"moved {self.ws.rel(full)} to Shotgun's trash (undo-able)"
 
+    def _target(self, a):
+        """MOVE and COPY: the source and where it ends up. A `to` that is an existing folder means
+        into that folder, as on the command line."""
+        src = self.ws.resolve(a.path, must_exist=True)
+        if src == self.ws.root:
+            raise ActionError(f"can't {a.kind.lower()} the workspace itself")
+        dest = self.ws.resolve(a.attrs["to"])
+        if dest.is_dir() and dest != src:
+            dest = self.ws.resolve(self.ws.rel(dest / src.name))
+        if dest == src and str(dest) != str(src) and a.kind == "MOVE":
+            return src, dest                    # same file, other letter case: a rename on Windows
+        if dest == src:
+            raise ActionError(f"{self.ws.rel(src)} is already there")
+        if src in dest.parents:
+            raise ActionError(f"can't {a.kind.lower()} a folder into itself")
+        if dest.exists():
+            if not _truthy(a.attrs.get("overwrite", "false")):
+                raise ActionError(f"{self.ws.rel(dest)} already exists; add overwrite=true to replace it")
+            if dest.is_dir() != src.is_dir():
+                raise ActionError(f"{self.ws.rel(dest)} is a {'folder' if dest.is_dir() else 'file'}; "
+                                  f"can't replace it with a {'folder' if src.is_dir() else 'file'}")
+        return src, dest
+
+    def _make_parent(self, rec, full: Path):
+        """Create full's missing parent folders, recording the topmost so undo removes them all."""
+        top = next((d for d in reversed(full.parents) if self.ws.root in d.parents and not d.exists()), None)
+        if top is not None:
+            rec.save(top)
+        full.parent.mkdir(parents=True, exist_ok=True)
+
+    @staticmethod
+    def _remove(full: Path):
+        if full.is_dir():
+            shutil.rmtree(full)
+        elif full.exists():
+            full.unlink()
+
+    def do_move(self, a, rec):
+        src, dest = self._target(a)
+        rs, rd = self.ws.rel(src), self.ws.rel(dest)
+        rec.save(src)
+        if dest != src:
+            rec.save(dest)
+            self._remove(dest)
+            self._make_parent(rec, dest)
+        shutil.move(str(src), str(dest))
+        self._changed += [rs, rd]
+        return True, f"moved {rs} to {rd}" + (" (undo-able)" if src.is_dir() else "")
+
+    def do_copy(self, a, rec):
+        src, dest = self._target(a)
+        rd = self.ws.rel(dest)
+        rec.save(dest)
+        self._remove(dest)
+        self._make_parent(rec, dest)
+        if src.is_dir():
+            shutil.copytree(src, dest, ignore=shutil.ignore_patterns(SHOTGUN_DIR, OLD_DIR))
+            n = sum(1 for _ in dest.rglob("*") if _.is_file())
+            what = f"folder, {n} file(s)"
+        else:
+            shutil.copy2(src, dest)
+            what = _human(dest.stat().st_size)
+        self._changed.append(rd)
+        return True, f"copied {self.ws.rel(src)} to {rd} ({what})"
+
+    def do_mkdir(self, a, rec):
+        full = self.ws.resolve(a.path)
+        if full.is_dir():
+            return True, f"{self.ws.rel(full)} already exists"
+        if full.exists():
+            raise ActionError(f"{self.ws.rel(full)} is a file")
+        self._make_parent(rec, full / "x")
+        self._changed.append(self.ws.rel(full))
+        return True, f"created folder {self.ws.rel(full)}"
+
+    def do_diff(self, a, rec):
+        since = a.attrs.get("since")
+        path = a.attrs.get("path", ".")
+        base = self.ws.resolve(path, must_exist=False)
+        if since is None and in_git_repo(self.ws):
+            r = self._git_diff(base)
+            if r is not None:
+                return r
+            note = "(git isn't installed, so this shows Shotgun's backups instead)\n"
+        else:
+            note = ""
+        return True, note + self._backup_diff(base, since)
+
+    def _git_diff(self, base: Path):
+        """Uncommitted changes against the last commit, plus new files git doesn't track yet."""
+        rel = self.ws.rel(base)
+        head = git(self.ws, "rev-parse", "--verify", "-q", "HEAD")
+        if head is None:
+            return None
+        ref = "HEAD" if head[0] == 0 else EMPTY_TREE
+        r = git(self.ws, "diff", ref, "--name-status", "--no-renames", "--relative", "--", rel)
+        if r[0] != 0:
+            raise ActionError(f"git diff failed: {truncate(r[2].strip(), 500)}")
+        entries = []
+        for l in r[1].splitlines():
+            st, _, f = l.partition("\t")
+            if f:
+                entries.append((st[:1], f))
+        un = git(self.ws, "ls-files", "--others", "--exclude-standard", "--", rel)
+        entries += [("A", f) for f in (un[1].splitlines() if un and un[0] == 0 else []) if f.strip()]
+        prefix = git(self.ws, "rev-parse", "--show-prefix")[1].strip()
+        items = []
+        for st, f in entries:
+            old = None
+            if st not in ("A", "?") and ref == "HEAD":
+                g = git(self.ws, "show", f"HEAD:{prefix}{f}", text=False)
+                old = g[1] if g and g[0] == 0 else None
+            items.append((f, old, None if st == "D" else self.ws.root / f))
+        what = "since the last commit" if ref == "HEAD" else "(no commits yet)"
+        return True, self._diff_report(f"uncommitted changes in {rel} {what} (git)", items)
+
+    def _backup_diff(self, base: Path, since) -> str:
+        """Changes since the start of this chat (or turn `since`), from Shotgun's undo backups."""
+        if since in (None, "", "chat"):
+            first = self.ws._state().get("chat_start", 0) + 1
+            when = "this chat"
+        else:
+            try:
+                first = int(str(since).lstrip("turn ").strip())
+            except ValueError:
+                raise ActionError('since must be "chat" or a turn number')
+            when = f"turn {first}"
+        snaps = self.ws.meta / "snapshots"
+        dirs = sorted(d for d in snaps.glob("turn*") if (d / "record.json").exists()) if snaps.exists() else []
+        baseline: dict[str, Path | None] = {}       # rel -> the file as it was, or None if it didn't exist
+        gone: list[str] = []                         # folders (or files) that didn't exist then
+        notes, oldest = [], None
+        for d in dirs:
+            try:
+                r = TurnRecord.load(self.ws, d)
+            except (OSError, ValueError, KeyError):
+                continue
+            if r.turn < first:
+                continue
+            oldest = r.turn if oldest is None else oldest
+            if r.prescan is not None and not r.full_snapshot:
+                notes.append(f"turn {r.turn} ran a script in a workspace too big to back up: its changes aren't shown")
+            for rel, bak in r.saved.items():
+                if bak is None:
+                    if rel not in baseline and not any(rel == g or rel.startswith(g + "/") for g in gone):
+                        gone.append(rel)
+                    continue
+                b = Path(bak)
+                for f in (b.rglob("*") if b.is_dir() else [b]):
+                    if f.is_file():
+                        k = (Path(rel) / f.relative_to(b)).as_posix() if b.is_dir() else rel
+                        if k not in baseline and not any(k == g or k.startswith(g + "/") for g in gone):
+                            baseline[k] = f
+        hist = [t["turn"] for t in self.ws.history() if t.get("turn", 0) >= first and t.get("changed")]
+        if hist and (oldest is None or min(hist) < oldest):
+            notes.append(f"backups before turn {oldest or 'now'} are gone (Shotgun keeps the last 20 turns): "
+                         "earlier changes aren't shown")
+        inside = lambda rel: base == self.ws.root or (self.ws.root / rel).resolve() == base or \
+            base in (self.ws.root / rel).resolve().parents
+        items = []
+        for rel, old in sorted(baseline.items()):
+            cur = self.ws.root / rel
+            if not inside(rel):
+                continue
+            if not cur.is_file():
+                items.append((rel, old, None))
+            elif not filecmp.cmp(old, cur, shallow=False):
+                items.append((rel, old, cur))
+        for g in gone:
+            cur = self.ws.root / g
+            for f in ([cur] if cur.is_file() else sorted(cur.rglob("*")) if cur.is_dir() else []):
+                rel = self.ws.rel(f)
+                if f.is_file() and rel not in baseline and inside(rel) and SHOTGUN_DIR not in Path(rel).parts:
+                    items.append((rel, None, f))
+        head = f"changes in {self.ws.rel(base)} since the start of {when} (from Shotgun's backups)"
+        return self._diff_report(head, items) + "".join(f"\nnote: {n}" for n in notes)
+
+    def _diff_report(self, head: str, items, max_lines=300) -> str:
+        """items: (rel, the old version (bytes, or the path of a copy) or None if new, the current path or
+        None if deleted)."""
+        if not items:
+            return head + ": none"
+        kinds = {"modified": [], "created": [], "deleted": []}
+        for rel, old, new in items:
+            kinds["created" if old is None and new else "deleted" if new is None else "modified"].append(rel)
+        out = [head] + [f"{k}: {', '.join(v)}" for k, v in kinds.items() if v]
+        tmp = self.ws.meta / "tmp"
+        for rel, old, new in items:
+            if new is None:
+                continue
+            if isinstance(old, Path):
+                old = old.read_bytes()
+            ext = Path(rel).suffix.lower()
+            new_text = self._text_of(new)
+            if new_text is None:
+                if old is None or new.stat().st_size != len(old):
+                    out.append(f"--- {rel}: binary, {_human(len(old)) + ' -> ' if old is not None else ''}"
+                               f"{_human(new.stat().st_size)}")
+                continue
+            if old is None:
+                lines = new_text.rstrip("\n").split("\n")
+                n = len(lines)
+                out.append(f"+++ {rel} (new, {n} lines)\n" + "\n".join("+" + l for l in lines[:40])
+                           + (f"\n... {n - 40} more lines" if n > 40 else ""))
+                continue
+            if ext in OFFICE_EXT:
+                tmp.mkdir(exist_ok=True)
+                t = tmp / f"diff_old{ext}"
+                t.write_bytes(old)
+                old_text = self._text_of(t)
+                t.unlink(missing_ok=True)
+            else:
+                try:
+                    old_text = decode_text(old, rel)[0]
+                except ActionError:
+                    old_text = None
+            if old_text is None:
+                out.append(f"--- {rel}: changed (no text to compare)")
+            elif old_text != new_text:
+                out.append(("(text extract) " if ext in OFFICE_EXT else "") + _diff(old_text, new_text, rel, max_lines))
+        return "\n".join(out)
+
     def do_attach(self, a, rec):
         full = self.ws.resolve(a.path, must_exist=True)
-        if self.attach_cb:
-            self.attach_cb(full)
-        return True, f"showed {self.ws.rel(full)} to the user to attach to the chat; wait for the upload"
+        if full.is_dir():
+            raise ActionError(f"{a.path} is a folder: ATTACH one file")
+        msg = self.attach_cb(full) if self.attach_cb else None
+        return True, msg if isinstance(msg, str) else \
+            f"showed {self.ws.rel(full)} to the user to attach to the chat; wait for the upload"
 
     def do_skill(self, a, rec):
         names = list_skills()
@@ -1210,11 +1529,59 @@ class Runner:
             parts.append("stderr:\n" + self._spill(err.rstrip(), self.s.max_output_chars // 2, "stderr"))
         if not out.strip() and not err.strip():
             parts.append("(no output)")
+        diffs = self._script_diffs(rec, modified, created)
+        if diffs:
+            parts.append(diffs)
         self._changed += created + modified + deleted
         changes = [f"{k}: {', '.join(v[:30])}" + (f" (+{len(v) - 30} more)" if len(v) > 30 else "")
                    for k, v in (("created", created), ("modified", modified), ("deleted", deleted)) if v]
         parts.append("workspace changes: " + ("; ".join(changes) if changes else "none"))
         return code == 0 and not timed_out, "\n".join(parts)
+
+    def _text_of(self, full: Path):
+        """A file's text for a diff: text files as they are, Office and PDF files as READ's extract.
+        None for anything else (images, binaries, very big files)."""
+        try:
+            ext, size = full.suffix.lower(), full.stat().st_size
+            if ext in OFFICE_EXT:
+                return "\n".join(extract_lines(full)[0]) if size <= 20_000_000 else None
+            if ext in IMAGE_EXT | LEGACY_EXT or size > 2_000_000:
+                return None
+            return read_text_file(full)[0]
+        except Exception:
+            return None
+
+    def _script_diffs(self, rec, modified, created, max_files=10, max_lines=60) -> str:
+        """What a script changed in text, Word, Excel, PowerPoint and PDF files, as diffs. The 'before'
+        is the file as the turn's last change left it, else its backup from the start of the turn."""
+        for rel in created:
+            self._shadow[rel] = self._text_of(self.ws.root / rel)
+        out, none, binary = [], [], 0
+        for rel in modified:
+            full = self.ws.root / rel
+            new = self._text_of(full)
+            if rel in self._shadow:
+                old = self._shadow[rel]
+            else:
+                bak = rec.saved.get(rel)
+                old = self._text_of(Path(bak)) if bak else None
+            self._shadow[rel] = new
+            if new is None:
+                binary += 1
+            elif old is None:
+                none.append(rel)
+            elif old != new and len(out) < max_files:
+                d = _diff(old, new, rel, max_lines)
+                out.append(("(text extract) " if full.suffix.lower() in OFFICE_EXT else "") + d)
+            elif old != new:
+                none.append(rel)
+        if not out and not none:
+            return ""
+        parts = ["changes in modified files:"] + out if out else []
+        if none:
+            parts.append(f"not shown (no copy from before, or over {max_files} files): {', '.join(none[:20])}"
+                         + (" ..." if len(none) > 20 else ""))
+        return "\n".join(parts)
 
     def _until(self, a):
         if not a.attrs.get("until"):
@@ -1305,8 +1672,10 @@ class Runner:
                     "WRITE": self.do_write, "EDIT": self.do_edit, "DELETE": self.do_delete,
                     "ATTACH": self.do_attach, "PS": self.do_ps, "PY": self.do_py, "SKILL": self.do_skill,
                     "TODO": self.do_todo, "ASK": self.do_ask, "PLAN": self.do_plan, "OUTPUT": self.do_output,
-                    "STOP": self.do_stop}
+                    "STOP": self.do_stop, "MOVE": self.do_move, "COPY": self.do_copy, "MKDIR": self.do_mkdir,
+                    "DIFF": self.do_diff}
         self._changed = []
+        self._shadow = {}           # rel -> text after this turn's last change to it, for script diffs
         done = []                   # (label, status) for the history
         keep_going = getattr(actions, "keep_going", False)
         blocks, failed = [], []
@@ -1320,6 +1689,7 @@ class Runner:
             if progress:
                 progress(f"Running {i}/{len(actions)}: {a.label()}")
             self._where = (turn, i)
+            n_changed = len(self._changed)
             try:
                 ok, out = handlers[a.kind](a, rec)
             except ActionError as e:
@@ -1333,9 +1703,12 @@ class Runner:
                     self._changed.append(self.ws.rel(self.ws.resolve(a.path)))
                 except ActionError:
                     pass
+            if a.kind not in ("PS", "PY"):     # a later script's diff starts from what this action left
+                for rel in self._changed[n_changed:]:
+                    self._shadow[rel] = self._text_of(self.ws.root / rel)
             # scripts cut stdout and stderr themselves; leave room for both plus the summary lines
             limit = (45000 if a.kind == "SKILL" else 30000 if a.kind == "READ" and not a.path
-                     else self.s.max_output_chars * 2 if a.kind in ("PS", "PY", "OUTPUT", "STOP")
+                     else self.s.max_output_chars * 2 if a.kind in ("PS", "PY", "OUTPUT", "STOP", "DIFF")
                      else self.s.max_output_chars)
             blocks.append(f"[{i}] {a.label()}  -> {status}\n{self._spill(out, limit)}")
             if not ok:
@@ -1413,7 +1786,20 @@ def preview(ws: Workspace, a: Action) -> str:
             return f"STOP background process {a.attrs['id']}"
         if a.kind == "DELETE":
             return f"DELETE {a.path}  (moved to .shotgun/trash; undo-able)"
+        if a.kind in ("MOVE", "COPY"):
+            src, dest = Runner(ws)._target(a)          # the same checks as running it: WILL FAIL if refused
+            what = "folder" if src.is_dir() else "file"
+            over = "  (replaces the existing one; undo-able)" if dest.exists() and dest != src else "  (undo-able)"
+            return f"{a.kind} {what} {ws.rel(src)}  to  {ws.rel(dest)}{over}"
+        if a.kind == "MKDIR":
+            full = ws.resolve(a.path)
+            if full.exists() and not full.is_dir():
+                raise ActionError(f"{a.path} is a file")
+            return f"MKDIR {ws.rel(full)}" + ("  (already exists)" if full.is_dir() else "")
         if a.kind == "ATTACH":
+            if Path(a.path).suffix.lower() in PICTURE_EXT:
+                return (f"ATTACH {a.path}: the picture goes into the chat with the results (pasted before them, "
+                        "or with Copy picture)")
             return f"ATTACH {a.path}: Explorer will open with the file selected, for you to upload to the chat"
         if a.kind == "TODO":
             items = parse_todo(a.body)
@@ -1577,6 +1963,7 @@ def build_session_header(ws: Workspace, version: str, settings: Settings | None 
         "## Workspace: top levels",
         workspace_map(ws),
         "",
+        *(["## Git", g, ""] if (g := git_section(ws)) else []),
         f"## Project memory ({MEMORY_FILE})",
         project_memory(ws, settings) or f"(none yet: create {MEMORY_FILE} when you learn something "
                                           "worth keeping for the next chats)",

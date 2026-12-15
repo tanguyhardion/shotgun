@@ -242,6 +242,9 @@
   .callout.good { background: var(--ok-soft); color: var(--ok); }
   .callout.bad { background: var(--bad-soft); color: var(--bad); }
   .callout.neutral { background: var(--muted); color: var(--ink); }
+  .pictures { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 24px 14px; padding: 10px 12px 10px 16px;
+              border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+  .pictures > span { flex: 1; min-width: 200px; color: var(--ink-2); }
   .output { flex: 1; min-height: 0; overflow: auto; padding: 0 24px 80px; user-select: text; }
   .res { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); overflow: hidden; }
   .res + .res { margin-top: 8px; }

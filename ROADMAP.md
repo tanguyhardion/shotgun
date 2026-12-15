@@ -19,11 +19,11 @@ Tick items here as they ship.
 - [x] **Long-running processes.** `PS`/`PY` with `background=true`, plus `@@OUTPUT id` and `@@STOP id`, for long scripts and servers.
 
 ## 3. More capable
-- [ ] **`GREP` inside Word, Excel, PowerPoint and PDF files,** reusing READ's text extraction.
-- [ ] **`MOVE`, `COPY`, `MKDIR`,** confined to the workspace and undoable (today they need PowerShell).
-- [ ] **Images straight to the chat.** `ATTACH` puts the image on the clipboard: paste the picture, then the results.
-- [ ] **Show what a script changed.** After `PY`/`PS`, a short diff for the text files it touched.
-- [ ] **Git awareness.** Branch and status in the session message, plus `@@DIFF`.
+- [x] **`GREP` inside Word, Excel, PowerPoint and PDF files,** reusing READ's text extraction.
+- [x] **`MOVE`, `COPY`, `MKDIR`,** confined to the workspace and undoable.
+- [x] **Images straight to the chat.** `ATTACH` on a picture pastes it into the chat before the results (Paste/Send), or offers **Copy picture** (Copy).
+- [x] **Show what a script changed.** After `PY`/`PS`, a short diff for the text files it touched, Office and PDF files included (by their text).
+- [x] **Git awareness.** Branch and status in the session message, plus `@@DIFF`, which falls back to Shotgun's backups outside Git.
 
 ## 4. Safety and control (matters more as runs get more automatic)
 - [ ] **Approval by action.** Tick or skip single actions in the review screen.

@@ -11,7 +11,8 @@ import { answerText, cmd, unanswered, useStore, type Action } from '../store'
 const KIND_ICON: Record<string, IconName> = {
   READ: 'eye', LIST: 'map', GLOB: 'search', GREP: 'search', SKILL: 'book', WRITE: 'plus',
   EDIT: 'edit', ATTACH: 'pin', DELETE: 'trash', PS: 'term', PY: 'term', TODO: 'list',
-  ASK: 'help', PLAN: 'map', OUTPUT: 'term', STOP: 'stop',
+  ASK: 'help', PLAN: 'map', OUTPUT: 'term', STOP: 'stop', MOVE: 'next', COPY: 'copy', MKDIR: 'folder',
+  DIFF: 'edit',
 }
 
 function Stats({ stats = '' }: { stats?: string }) {

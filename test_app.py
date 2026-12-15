@@ -51,6 +51,20 @@ class DescribeTest(unittest.TestCase):
         self.assertEqual(self.one('@@STOP id="bg1"')["group"], "change")
         self.assertEqual(self.one('@@OUTPUT id="bg1"')["group"], "read")
 
+    def test_tier3_actions(self):
+        d = self.one('@@MOVE path="a.txt" to="sub/b.txt"')
+        self.assertEqual((d["group"], d["fails"], d["head"]), ("change", False, "MOVE file a.txt  to  sub/b.txt  (undo-able)"))
+        (self.root / "b.txt").write_text("x")
+        d = self.one('@@COPY path="a.txt" to="b.txt"')
+        self.assertTrue(d["fails"])
+        self.assertIn("overwrite=true", d["body"])
+        self.assertFalse(self.one('@@COPY path="a.txt" to="b.txt" overwrite=true')["fails"])
+        self.assertEqual(self.one('@@MKDIR path="x/y"')["group"], "change")
+        self.assertTrue(self.one('@@MKDIR path="a.txt"')["fails"])
+        d = self.one("@@DIFF")
+        self.assertEqual((d["group"], d["mode"]), ("read", "info"))
+        self.assertIn("picture", self.one('@@ATTACH path="p.png"')["head"])
+
     def test_will_fail(self):
         d = self.one('@@EDIT path="missing.txt"\n@@OLD\na\n@@NEW\nb\n@@END')
         self.assertTrue(d["fails"])
@@ -84,7 +98,7 @@ class ChatWindowTest(unittest.TestCase):
         a = self.api = app.Api.__new__(app.Api)
         a._cfg, a._ws, a._pending, a._busy, a._window = {"theme": "light"}, None, None, False, None
         a._block, a._chat, a._chat_hwnd, a._via_chat, a._exiting, a._out = (None, 0.0), None, 0, False, False, ""
-        a._return_to, a._last_clip, a._ready = 0, None, mock.MagicMock()
+        a._return_to, a._last_clip, a._ready, a._pictures = 0, None, mock.MagicMock(), []
         a._focus, a._clip = mock.MagicMock(), mock.MagicMock()
         a._webview = mock.MagicMock()
         a._webview.create_window.side_effect = lambda title, url, **kw: FakeWindow(url)
@@ -133,6 +147,42 @@ class ChatWindowTest(unittest.TestCase):
         self.assertIn('reply("### SHOTGUN RESULTS\\nok", "send")', js)
         self.assertFalse(self.api._via_chat)
         self.api._focus.activate.assert_not_called()           # no hwnd yet: shown through pywebview
+
+
+    def test_pictures_go_in_before_the_results(self):
+        root = Path(self.tmp.name)
+        self.api._ws = core.Workspace(root)
+        (root / "page1.png").write_bytes(b"\x89PNG fake")
+        (root / "notes.docx").write_bytes(b"x")
+        self.api.open_chat("https://chat.example.com")
+        self.api._via_chat = True
+        with mock.patch.object(app.subprocess, "Popen") as popen:
+            msg = self.api._attach(root / "page1.png")
+            self.assertIn("goes into the chat with these results", msg)
+            popen.assert_not_called()
+            msg = self.api._attach(root / "notes.docx")       # not a picture: Explorer, for the user to upload
+            self.assertIn("Explorer", msg)
+            popen.assert_called_once()
+        self.api._cfg["back"] = "paste"
+        self.api._out = "### SHOTGUN RESULTS"
+        self.api._hand_back()
+        js = self.api._chat.js
+        self.assertIn('picture("iVBOR', js[-2])
+        self.assertIn('"page1.png", "image/png"', js[-2])
+        self.assertIn("reply(", js[-1])
+        # Copy mode: nothing typed into the chat; the picture stays for Copy picture
+        self.api._via_chat, self.api._cfg["back"] = True, "copy"
+        n = len(js)
+        self.api._hand_back()
+        self.assertEqual(len(js), n + 1)
+        self.assertIn('"copy")', js[-1])
+
+    def test_copy_picture_stays_in_the_workspace(self):
+        root = Path(self.tmp.name)
+        self.api._ws = core.Workspace(root)
+        self.api._status = lambda *a: None
+        self.assertFalse(self.api.copy_picture(str(root.parent / "elsewhere.png")))
+        self.api._clip.set_picture.assert_not_called()
 
 
 if __name__ == "__main__":

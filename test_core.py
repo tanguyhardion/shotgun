@@ -505,6 +505,180 @@ class BackgroundTests(Base):
         self.assertEqual(self.bg.summary(other), [])
 
 
+def make_docx(path, *paras):
+    """A minimal .docx that both python-docx and the raw-XML fallback can read."""
+    ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    body = "".join(f"<w:p><w:r><w:t>{t}</w:t></w:r></w:p>" for t in paras)
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("[Content_Types].xml",
+                   '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                   '<Default Extension="xml" ContentType="application/xml"/>'
+                   '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-'
+                   'officedocument.wordprocessingml.document.main+xml"/></Types>')
+        z.writestr("_rels/.rels",
+                   '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/'
+                   'relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/'
+                   '2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+        z.writestr("word/document.xml", f'<?xml version="1.0"?><w:document {ns}><w:body>{body}</w:body></w:document>')
+
+
+class Tier3Tests(Base):
+    def test_grep_office(self):
+        make_docx(self.dir / "r.docx", "Budget for 2025", "Nothing here")
+        make_docx(self.dir / "~$r.docx", "Budget lock file")
+        (self.dir / "bad.xlsx").write_bytes(b"not a zip")
+        (self.dir / "n.md").write_text("budget in text\n")
+        text, ok = self.run_block('@@GREP pattern="budget" i=true')
+        self.assertTrue(ok, text)
+        self.assertRegex(text, r"r\.docx:1: .*Budget for 2025")
+        self.assertIn("n.md:1: budget in text", text)
+        self.assertNotIn("lock file", text)
+        self.assertIn("READ's text extract", text)
+        self.assertIn("couldn't extract text from: bad.xlsx", text)
+
+    def test_parse_move_copy_mkdir(self):
+        acts = core.parse(block('@@MOVE path="a.txt" to="b/a.txt"', '@@COPY path="a" to="c" overwrite=true',
+                                '@@MKDIR path="x/y"', '@@DIFF'))
+        self.assertEqual([a.kind for a in acts], ["MOVE", "COPY", "MKDIR", "DIFF"])
+        for bad in ('@@MOVE path="a.txt"', '@@COPY to="b"', "@@MKDIR"):
+            with self.assertRaises(core.ParseError, msg=bad):
+                core.parse(block(bad))
+        self.assertIn("DIFF", core.READ_ONLY)
+        self.assertNotIn("MOVE", core.READ_ONLY)
+
+    def test_move_copy_mkdir_and_undo(self):
+        (self.dir / "a.txt").write_text("A")
+        (self.dir / "d").mkdir()
+        (self.dir / "d/f.txt").write_text("F")
+        (self.dir / "taken.txt").write_text("T")
+        text, ok = self.run_block('@@MOVE path="a.txt" to="new/deep/a2.txt"', '@@COPY path="d" to="d2"',
+                                  '@@MKDIR path="e/f"', '@@COPY path="d/f.txt" to="e"')
+        self.assertTrue(ok, text)
+        self.assertEqual((self.dir / "new/deep/a2.txt").read_text(), "A")
+        self.assertFalse((self.dir / "a.txt").exists())
+        self.assertEqual((self.dir / "d2/f.txt").read_text(), "F")
+        self.assertTrue((self.dir / "e/f").is_dir())
+        self.assertEqual((self.dir / "e/f.txt").read_text(), "F")     # into an existing folder
+        core.undo_last(self.ws)
+        self.assertEqual((self.dir / "a.txt").read_text(), "A")
+        for gone in ("new", "d2", "e"):
+            self.assertFalse((self.dir / gone).exists(), gone)
+        # refusals: existing destination, into itself, outside, the reserved folder
+        text, ok = self.run_block('@@MOVE path="d/f.txt" to="taken.txt"')
+        self.assertFalse(ok)
+        self.assertIn("overwrite=true", text)
+        for bad in ('@@COPY path="d" to="d/sub"', '@@MOVE path="d" to="../x"', '@@COPY path="d" to=".shotgun/x"',
+                    '@@MKDIR path="taken.txt"'):
+            text, ok = self.run_block(bad)
+            self.assertFalse(ok, bad)
+        text, ok = self.run_block('@@MOVE path="d/f.txt" to="taken.txt" overwrite=true')
+        self.assertTrue(ok, text)
+        self.assertEqual((self.dir / "taken.txt").read_text(), "F")
+        core.undo_last(self.ws)
+        self.assertEqual((self.dir / "taken.txt").read_text(), "T")
+        self.assertEqual((self.dir / "d/f.txt").read_text(), "F")
+
+    def test_script_diff(self):
+        (self.dir / "a.txt").write_text("one\ntwo\nthree\n")
+        make_docx(self.dir / "r.docx", "Old title")
+        text, ok = self.run_block(
+            '@@EDIT path="a.txt"', "@@OLD", "one", "@@NEW", "ONE", "@@END",
+            "@@PY", "from pathlib import Path", "import zipfile",
+            "p = Path('a.txt'); p.write_text(p.read_text().replace('three', 'THREE'))",
+            "z = zipfile.ZipFile('r.docx'); parts = {n: z.read(n) for n in z.namelist()}; z.close()",
+            "parts['word/document.xml'] = parts['word/document.xml'].replace(b'Old title', b'New title')",
+            "with zipfile.ZipFile('r.docx', 'w') as z:", "    [z.writestr(n, d) for n, d in parts.items()]",
+            "Path('new.bin').write_bytes(b'\\0' * 10)", "@@END")
+        self.assertTrue(ok, text)
+        script = text[text.index("[2] PY"):]
+        self.assertIn("changes in modified files:", script)
+        self.assertIn("-three", script)
+        self.assertIn("+THREE", script)
+        self.assertNotIn("-one", script)            # the EDIT before the script isn't the script's change
+        self.assertIn("(text extract)", script)
+        self.assertRegex(script, r"\+.*New title")
+
+    def test_diff_from_backups(self):
+        (self.dir / "a.txt").write_text("one\n")
+        (self.dir / "gone.txt").write_text("bye\n")
+        self.ws.mark_chat_start()
+        self.run_block('@@EDIT path="a.txt"', "@@OLD", "one", "@@NEW", "uno", "@@END",
+                       '@@WRITE path="n/new.md"', "fresh", "@@END", '@@DELETE path="gone.txt"')
+        self.run_block("@@PY", "open('a.txt', 'a').write('dos\\n')", "@@END")
+        with mock.patch.object(core, "in_git_repo", return_value=False):
+            text, ok = self.run_block("@@DIFF")
+        self.assertTrue(ok, text)
+        self.assertIn("since the start of this chat (from Shotgun's backups)", text)
+        self.assertIn("modified: a.txt", text)
+        self.assertIn("created: n/new.md", text)
+        self.assertIn("deleted: gone.txt", text)
+        self.assertIn("-one", text)
+        self.assertIn("+uno", text)
+        self.assertIn("+dos", text)
+        self.assertIn("+fresh", text)
+        with mock.patch.object(core, "in_git_repo", return_value=False):
+            text, ok = self.run_block('@@DIFF since=2')
+            self.assertNotIn("+uno", text)
+            self.assertIn("+dos", text)
+            text, ok = self.run_block('@@DIFF path="n"')
+            self.assertIn("created: n/new.md", text)
+            self.assertNotIn("a.txt", text.split("\n", 2)[1])
+        while self.ws._state().get("turn", 0) < self.turn:
+            self.ws.next_turn()
+        self.ws.mark_chat_start()
+        with mock.patch.object(core, "in_git_repo", return_value=False):
+            text, ok = self.run_block("@@DIFF")
+        self.assertIn(": none", text)
+
+
+@unittest.skipUnless(shutil.which("git"), "git not installed")
+class GitTests(Base):
+    def git(self, *args):
+        import subprocess
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.dir,
+                       check=True, capture_output=True)
+
+    def test_no_repo(self):
+        with mock.patch.object(core, "in_git_repo", return_value=False):
+            self.assertEqual(core.git_section(self.ws), "")
+
+    def test_section_and_diff(self):
+        self.git("init", "-q", "-b", "main")
+        (self.dir / ".gitignore").write_text(".shotgun/\n")
+        (self.dir / "a.txt").write_text("one\n")
+        make_docx(self.dir / "r.docx", "Old title")
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "first commit")
+        (self.dir / "a.txt").write_text("two\n")
+        make_docx(self.dir / "r.docx", "New title")
+        (self.dir / "u.txt").write_text("untracked\n")
+        sec = core.git_section(self.ws)
+        self.assertIn("Branch: main", sec)
+        self.assertIn("M a.txt", sec)
+        self.assertIn("?? u.txt", sec)
+        self.assertIn("first commit", sec)
+        text, ok = self.run_block("@@DIFF")
+        self.assertTrue(ok, text)
+        self.assertIn("since the last commit (git)", text)
+        self.assertIn("modified: a.txt, r.docx", text)
+        self.assertIn("created: u.txt", text)
+        self.assertIn("+two", text)
+        self.assertRegex(text, r"\+.*New title")
+        text, ok = self.run_block('@@DIFF since="chat"')
+        self.assertIn("from Shotgun's backups", text)
+        _, version = core.build_instructions(core.Path(core.__file__).parent / "prompt_template.md")
+        self.assertIn("## Git", core.build_session_header(self.ws, version))
+
+    def test_empty_repo(self):
+        self.git("init", "-q")
+        (self.dir / "a.txt").write_text("one\n")
+        text, ok = self.run_block("@@DIFF")
+        self.assertTrue(ok, text)
+        self.assertIn("no commits yet", text)
+        self.assertIn("created: a.txt", text)
+
+
 class OfficeDetectionTests(unittest.TestCase):
     def test_find_office(self):
         import winreg

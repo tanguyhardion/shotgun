@@ -1,5 +1,5 @@
 // Fake api for working on the design in a browser: open index.html?mock
-// (add &pending, &pending=ask, &pending=plan, &results, &procs, &nows, &theme=dark). mock_data.json holds real core output.
+// (add &pending, &pending=ask, &pending=plan, &results, &pictures, &procs, &nows, &theme=dark). mock_data.json holds real core output.
 import data from './mock_data.json'
 import { receive, type Action, type Api, type Theme } from './store'
 
@@ -14,7 +14,8 @@ const procs = [
   { id: 'server', label: 'PY  import http.server', running: true, status: 'running for 4m 12s (pid 8812)' },
   { id: 'bg1', label: 'PS  Get-ChildItem -Recurse', running: false, status: 'exited with code 0 after 38s' },
 ]
-const turn = () => ({ title: 'Turn 8', kind: 'turn', ok: true, turn: 8, text: data.result, time: now() })
+const pictures = params.has('pictures') ? [{ name: 'page1.png', path: 'C:\\Users\\me\\Documents\\quarterly-report\\out\\page1.png' }] : []
+const turn = () => ({ title: 'Turn 8', kind: 'turn', ok: true, turn: 8, text: data.result, time: now(), pictures })
 const note = (title: string, kind: string, text: string) => emit('output', { title, kind, ok: true, text, time: now() })
 
 export const api: Api = {
@@ -61,6 +62,7 @@ export const api: Api = {
   async copy_handoff() { note('Continue in new chat', 'handoff', '### SHOTGUN SESSION') },
   async copy_map() { note('Workspace map', 'context', '### SHOTGUN CONTEXT: workspace map') },
   async copy_text() {},
+  async copy_picture() { return true },
   async pick_files() { return [{ path: 'C:\\Users\\me\\Downloads\\sales.xlsx', name: 'sales.xlsx', inside: false, exists: true }] },
   async share_files() {},
   async open_chat(url) { return { url: url || 'https://chat.example.com', open: true } },

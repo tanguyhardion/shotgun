@@ -66,6 +66,10 @@ export function Help() {
               <li><b>Continue in new chat:</b> when the chat gets too long, copies a summary (goal, task list, files changed) for a fresh chat.</li>
               <li><b>Share files…</b> pastes a text extract of files into the chat. You can also just attach them to the chat.</li>
               <li><b>Activity</b> lists everything Shotgun copied this session; click one to see it or copy it again.</li>
+              <li><b>Pictures:</b> when the AI asks to see one (a rendered page, a chart), Shotgun pastes it into the chat before the
+                results (with Paste or Send). With Copy, click <b>Copy picture</b> in the results and paste it too.</li>
+              <li><b>Git:</b> in a Git repository, the session message gives the AI its branch and uncommitted changes. Anywhere,
+                the AI can ask for a diff of what it changed in this chat.</li>
               <li><code>SHOTGUN.md</code> in the folder is the AI's memory between chats. Edit it, or ask the AI to "remember" something.</li>
               <li>Keys: <kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs the turn, <kbd>↑</kbd>/<kbd>↓</kbd> step through actions, <kbd>1</kbd>–<kbd>8</kbd> pick an answer.</li>
             </ul>

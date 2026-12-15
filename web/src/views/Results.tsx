@@ -51,6 +51,17 @@ export function Results() {
         <Icon name="chat" />
         <div><b>{lead}</b> <span>{text}</span></div>
       </div>
+      {o.pictures && o.pictures.length > 0 && (
+        <div className="pictures">
+          <Icon name="pin" />
+          <span>{o.pictures.length === 1 ? 'The AI asked to see a picture.' : `The AI asked to see ${o.pictures.length} pictures.`}
+            {' '}If it isn't in the chat yet, copy it and paste it there.</span>
+          {o.pictures.map((p) => (
+            <GlassButton key={p.path} icon={<Icon name="copy" />} iconPosition="start" title={p.path}
+              onClick={() => void cmd.copyPicture(p.path)}>{o.pictures!.length === 1 ? 'Copy picture' : p.name}</GlassButton>
+          ))}
+        </div>
+      )}
       <div className="output" key={o.time + o.title + o.text.length}>
         {turn ? (
           <>
@@ -66,7 +77,10 @@ export function Results() {
 function Block({ b, open }: { b: ResultBlock; open: boolean }) {
   const state = b.status === 'ok' ? 'ok' : b.status === 'FAILED' ? 'failed' : 'skipped'
   const lines = b.out ? b.out.split('\n') : []
-  const diff = /^(EDIT|WRITE)\b/.test(b.label)
+  // diff lines: all of an EDIT, WRITE or DIFF; in a script's output, only the part listing its changes
+  const whole = /^(EDIT|WRITE|DIFF)\b/.test(b.label)
+  const script = /^(PY|PS)\b/.test(b.label)
+  let inDiff = false
   return (
     <details className={`res ${state}`} open={state === 'failed' || open}>
       <summary>
@@ -77,8 +91,10 @@ function Block({ b, open }: { b: ResultBlock; open: boolean }) {
       </summary>
       {b.out && (
         <pre>
-          {!diff ? b.out : lines.map((l, i) => {
-            const cls = /^\+(?!\+\+)/.test(l) ? 'o-add' : /^-(?!--)/.test(l) ? 'o-del' : /^@@/.test(l) ? 'o-hunk' : ''
+          {!whole && !script ? b.out : lines.map((l, i) => {
+            if (script) inDiff = l === 'changes in modified files:' || (inDiff && !/^(workspace changes|not shown)/.test(l))
+            const on = whole || inDiff
+            const cls = !on ? '' : /^\+(?!\+\+)/.test(l) ? 'o-add' : /^-(?!--)/.test(l) ? 'o-del' : /^@@/.test(l) ? 'o-hunk' : ''
             return cls ? <span key={i} className={cls}>{l + '\n'}</span> : l + '\n'
           })}
         </pre>

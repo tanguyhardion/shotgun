@@ -12,6 +12,7 @@ through `Bridge.emit`. Without pywebview, the Tkinter window (shotgun_app_tk.py)
 from __future__ import annotations
 
 import atexit
+import base64
 import ctypes
 import hashlib
 import json
@@ -38,8 +39,10 @@ CONFIG = Path.home() / ".shotgun_app.json"
 OLD_CONFIG = Path.home() / ".sidecar_app.json"      # read until the first save
 MODES = ["Ask every turn", "Auto-run read-only turns", "Auto-run everything"]   # stored in the config
 BACK = ["copy", "paste", "send"]    # what happens to results in the chat: nothing, Ctrl+V, Ctrl+V then Enter
-CHANGE_KINDS = {"WRITE", "EDIT", "ATTACH", "STOP"}  # everything else that isn't read-only runs code or deletes
+CHANGE_KINDS = {"WRITE", "EDIT", "ATTACH", "STOP", "MOVE", "COPY", "MKDIR"}  # everything else that isn't read-only runs code or deletes
 BG = {"dark": "#08090A", "light": "#FBFBFC"}    # window background before the page paints
+PICTURE_MAX = 15_000_000    # bytes: bigger pictures are left for the user to upload
+MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 
 
 def _hash(s: str) -> str:
@@ -61,6 +64,7 @@ def system_theme() -> str:
 class Clipboard:
     """Unicode text on the Windows clipboard, with no GUI toolkit involved."""
     CF_UNICODETEXT = 13
+    CF_DIB = 8
     GMEM_MOVEABLE = 0x0002
 
     def __init__(self):
@@ -71,6 +75,8 @@ class Clipboard:
         u.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
         u.SetClipboardData.restype = wintypes.HANDLE
         u.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+        u.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
+        u.RegisterClipboardFormatW.restype = wintypes.UINT
         u.GetClipboardSequenceNumber.restype = wintypes.DWORD
         k.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
         k.GlobalAlloc.restype = wintypes.HGLOBAL
@@ -111,24 +117,69 @@ class Clipboard:
 
     def set(self, text: str) -> bool:
         data = text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-16-le") + b"\0\0"
+        return self._put({self.CF_UNICODETEXT: data})
+
+    def set_picture(self, png: bytes | None, dib: bytes | None) -> bool:
+        """An image: as PNG (the "PNG" format browsers paste from) and/or a DIB (everything else)."""
+        formats = {}
+        if png:
+            formats[self.u.RegisterClipboardFormatW("PNG")] = png
+        if dib:
+            formats[self.CF_DIB] = dib
+        return bool(formats) and self._put(formats)
+
+    def _put(self, formats: dict) -> bool:
         with self.lock:
-            h = self.k.GlobalAlloc(self.GMEM_MOVEABLE, len(data))
-            if not h:
-                return False
-            p = self.k.GlobalLock(h)
-            ctypes.memmove(p, data, len(data))
-            self.k.GlobalUnlock(h)
-            if not self._open():
-                self.k.GlobalFree(h)
+            handles = []
+            for fmt, data in formats.items():
+                h = self.k.GlobalAlloc(self.GMEM_MOVEABLE, len(data))
+                if not h:
+                    break
+                p = self.k.GlobalLock(h)
+                ctypes.memmove(p, data, len(data))
+                self.k.GlobalUnlock(h)
+                handles.append((fmt, h))
+            if len(handles) < len(formats) or not self._open():
+                for _, h in handles:
+                    self.k.GlobalFree(h)
                 return False
             try:
                 self.u.EmptyClipboard()
-                if not self.u.SetClipboardData(self.CF_UNICODETEXT, h):
-                    self.k.GlobalFree(h)
-                    return False
-                return True                 # the clipboard owns the memory now
+                ok = True
+                for fmt, h in handles:
+                    if not self.u.SetClipboardData(fmt, h):     # else the clipboard owns the memory now
+                        self.k.GlobalFree(h)
+                        ok = False
+                return ok
             finally:
                 self.u.CloseClipboard()
+
+
+def picture_data(path: Path) -> tuple[bytes | None, bytes | None] | None:
+    """An image file as (PNG bytes, DIB bytes) for the clipboard. With Pillow, any image; without it,
+    PNG and BMP files only. None if it can't be put there."""
+    try:
+        if path.stat().st_size > PICTURE_MAX:
+            return None
+        ext = path.suffix.lower()
+        import importlib.util
+        if importlib.util.find_spec("PIL"):
+            import io
+            from PIL import Image
+            with Image.open(path) as im:
+                im.load()
+                png, bmp = io.BytesIO(), io.BytesIO()
+                (im if im.mode in ("RGB", "RGBA", "L", "LA", "P") else im.convert("RGBA")).save(png, "PNG")
+                im.convert("RGB").save(bmp, "BMP")
+            return png.getvalue(), bmp.getvalue()[14:]      # a DIB is a .bmp without its file header
+        data = path.read_bytes()
+        if ext == ".png":
+            return data, None
+        if ext == ".bmp" and data[:2] == b"BM":
+            return None, data[14:]
+    except Exception:
+        pass
+    return None
 
 
 # --------------------------------------------------------------------------- Win32 window focus (ctypes)
@@ -397,6 +448,7 @@ class Api:
         self._out = ""              # the last text put on the clipboard
         self._last_clip = None
         self._procs = ""            # the background processes as last sent to the page
+        self._pictures: list[Path] = []     # images the turn's ATTACH actions send to the chat
         self._ready = threading.Event()
         ws = self._cfg.get("workspace")
         if ws and Path(ws).is_dir():
@@ -440,13 +492,15 @@ class Api:
         root = self._ws.root
         return {"path": str(root), "name": root.name or str(root), "parent": str(root.parent)}
 
-    def _copy(self, text: str, title: str, kind: str = "note", ok: bool = True, turn=None):
+    def _copy(self, text: str, title: str, kind: str = "note", ok: bool = True, turn=None, pictures=None):
         """Put Shotgun output on the clipboard and show it in the results view."""
         self._clip.set(text)
         self._last_clip = _hash(text)
         self._out = text
+        if kind != "turn":
+            self._pictures = []
         self._emit("output", {"title": title, "kind": kind, "ok": ok, "turn": turn, "text": text,
-                              "time": time.strftime("%H:%M")})
+                              "time": time.strftime("%H:%M"), "pictures": pictures or []})
 
     @staticmethod
     def _beep():
@@ -491,7 +545,14 @@ class Api:
                 self._status("Results are on the clipboard. Click the chat's message box and press Ctrl+V.", "idle")
         elif back != BACK[0] and self._focus.current() == target:   # never type into a window the user switched to
             ctrl_v, enter = (0x11, 0x56), (0x0D,)
-            self._focus.keys(ctrl_v, enter) if back == "send" else self._focus.keys(ctrl_v)
+            if self._paste_pictures():
+                self._focus.keys(ctrl_v)
+                if back == "send":
+                    time.sleep(2.5)                # the pictures upload before Send works
+                    if self._focus.current() == target:
+                        self._focus.keys(enter)
+            else:
+                self._focus.keys(ctrl_v, enter) if back == "send" else self._focus.keys(ctrl_v)
         self._beep()
 
     def _need_ws(self) -> bool:
@@ -720,6 +781,15 @@ class Api:
             return False
         self._block = (self._block[0], time.monotonic())
         self._show_chat()
+        missed = 0
+        for p in (self._pictures if back != BACK[0] else []):    # pictures first, as their own pastes
+            try:
+                b64 = base64.b64encode(p.read_bytes()).decode()
+                res = win.run_js(f"window.__shotgun ? window.__shotgun.picture({json.dumps(b64)}, "
+                                 f"{json.dumps(p.name)}, {json.dumps(MIME[p.suffix.lower()])}) : 'nobox'")
+            except Exception:
+                res = "nobox"
+            missed += res not in ("pasted", "input")
         js = f"window.__shotgun ? window.__shotgun.reply({json.dumps(self._out)}, {json.dumps(back)}) : 'nobox'"
         try:
             res = win.run_js(js)
@@ -727,6 +797,9 @@ class Api:
             res = "nobox"
         if res == "nobox" and back != BACK[0]:
             self._status("Results are on the clipboard. Click the chat's message box and press Ctrl+V.", "idle")
+        elif missed:
+            self._status("The chat didn't take the picture: use Copy picture in the results and paste it there.",
+                         "error")
         self._beep()
         return True
 
@@ -792,8 +865,8 @@ class Api:
         turn = self._ws.next_turn()
         self._emit("running", {"turn": turn})
         self._status("Running…", "busy")
-        runner = core.Runner(self._ws, self._settings,
-                             attach_cb=lambda p: subprocess.Popen(["explorer", "/select,", str(p)]))
+        self._pictures = []
+        runner = core.Runner(self._ws, self._settings, attach_cb=self._attach)
 
         def progress(msg):
             m = re.match(r"Running (\d+)/(\d+)", msg)
@@ -809,12 +882,55 @@ class Api:
                 self._busy = False
             self._emit("todo", self._todo())
             self._send_procs()
-            self._copy(text, f"Turn {turn}", "turn", ok=ok, turn=turn)
+            self._copy(text, f"Turn {turn}", "turn", ok=ok, turn=turn,
+                       pictures=[{"name": p.name, "path": str(p)} for p in self._pictures])
+            pics = " Add the picture too (Copy picture)." if self._pictures else ""
             self._status(("Done" if ok else "Done, with a failure") +
-                         ": results are on the clipboard. Paste them into the AI chat.", "ok" if ok else "error")
+                         ": results are on the clipboard. Paste them into the AI chat." + pics, "ok" if ok else "error")
             self._hand_back()
         threading.Thread(target=work, daemon=True).start()
         return True
+
+    def _attach(self, path: Path) -> str:
+        """ATTACH: an image goes into the chat with the results (pasted before them); any other file,
+        or a picture Shotgun can't paste, is shown in Explorer for the user to upload."""
+        rel = self._ws.rel(path)
+        ext = path.suffix.lower()
+        chat = self._chat is not None and self._via_chat
+        if ext in MIME and path.stat().st_size <= PICTURE_MAX and (chat or picture_data(path)):
+            self._pictures.append(path)
+            return (f"the picture {rel} goes into the chat with these results; if you don't see it, the user "
+                    "couldn't paste it (they can upload it themselves)")
+        subprocess.Popen(["explorer", "/select,", str(path)])
+        return f"showed {rel} to the user in Explorer, to upload to the chat; wait for the upload"
+
+    def copy_picture(self, path: str) -> bool:
+        """The Results view's Copy picture button: an attached image onto the clipboard."""
+        p = Path(path)
+        if not self._ws or self._ws.root not in p.parents:
+            return False
+        data = picture_data(p)
+        if data and self._clip.set_picture(*data):
+            self._status(f"Picture copied: paste it into the chat with Ctrl+V.", "ok")
+            return True
+        self._status("Couldn't put that picture on the clipboard: upload it from Explorer.", "error")
+        subprocess.Popen(["explorer", "/select,", str(p)])
+        return False
+
+    def _paste_pictures(self) -> bool:
+        """Paste the turn's pictures into the focused message box, then put the results back on the
+        clipboard. True if any went in."""
+        n = 0
+        for p in self._pictures:
+            data = picture_data(p)
+            if data and self._clip.set_picture(*data):
+                self._focus.keys((0x11, 0x56))
+                time.sleep(0.8)                    # the page reads the clipboard before it changes again
+                n += 1
+        if self._pictures:
+            self._clip.set(self._out)
+            self._last_clip = _hash(self._out)
+        return n > 0
 
     def reject(self, feedback: str):
         with self._lock:

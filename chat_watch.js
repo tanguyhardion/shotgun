@@ -1,7 +1,8 @@
 // Shotgun's chat window: this runs inside the chat site's page (any site; LibreChat, ChatGPT, Claude
 // and Gemini get their known selectors first). It finds the AI's @@ACTIONS block as an answer finishes
 // and offers it to Shotgun (window.pywebview.api.offer, the only call this window has), and types
-// Shotgun's results into the message box (window.__shotgun.reply, called from Python).
+// Shotgun's results into the message box (window.__shotgun.reply, called from Python), after any
+// pictures the AI asked to see (window.__shotgun.picture).
 //
 // Only blocks from answers that finish while it watches: a block counts once the page is "armed" (the
 // user sent a message, or a block was seen streaming in), it is the last block on the page, it ends
@@ -27,7 +28,7 @@
   const S = window.__shotgun = {
     seen: new Set(), armedAt: 0, href: location.href,
     last: null,         // {el, text, changed}: the last block on the page as seen at the previous poll
-    reply,
+    reply, picture,
   }
 
   // ---- the page
@@ -170,6 +171,28 @@
     return false
   }
 
+  /** An image (base64) into the message box, as a pasted file; else into the page's file input.
+   * Answers "pasted", "input", or "nobox"/"ignored" when the site took neither. */
+  function picture(b64, name, type) {
+    const el = box()
+    if (!el) return 'nobox'
+    const bin = atob(b64), bytes = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+    const file = new File([bytes], name, { type })
+    el.focus()
+    const dt = new DataTransfer()
+    dt.items.add(file)
+    if (!el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))) return 'pasted'
+    const input = [...document.querySelectorAll('input[type="file"]')]
+      .find((i) => !i.disabled && (!i.accept || /image|\*/.test(i.accept)))
+    if (!input) return 'ignored'
+    const files = new DataTransfer()
+    files.items.add(file)
+    input.files = files.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    return 'input'
+  }
+
   /** mode: "copy" (just put the cursor in the box), "paste", or "send". Answers what happened. */
   function reply(text, mode) {
     const el = box()
@@ -177,12 +200,17 @@
     if (mode === 'copy') { el.focus(); return 'focused' }
     if (!insert(el, text)) return 'nobox'
     if (mode !== 'send') return 'pasted'
-    setTimeout(() => {                         // let the site see the text and enable its Send button
-      arm()
+    // let the site see the text and enable its Send button; pictures may still be uploading, so wait
+    // for it (up to 30 s) before falling back to Enter
+    let tries = 0
+    const send = () => {
       const b = sendButton(el)
-      if (b && !b.disabled) b.click()
-      else el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }))
-    }, 400)
+      if (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') { arm(); b.click(); return }
+      if (b && ++tries < 75) { setTimeout(send, 400); return }    // no Send button at all: Enter now
+      arm()
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }))
+    }
+    setTimeout(send, 400)
     return 'sent'
   }
 })()

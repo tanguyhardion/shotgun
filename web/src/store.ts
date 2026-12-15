@@ -22,7 +22,8 @@ export type Action = {
 /** The user's side of an ASK (options picked, own answer) or a PLAN (a note on approving). */
 export type Answer = { picked: string[]; other: string }
 export type Proc = { id: string; label: string; running: boolean; status: string }
-export type Output = { title: string; kind: string; ok: boolean; turn?: number; text: string; time: string }
+export type Picture = { name: string; path: string }
+export type Output = { title: string; kind: string; ok: boolean; turn?: number; text: string; time: string; pictures?: Picture[] }
 export type PickedFile = { path: string; name: string; inside: boolean; exists: boolean }
 export type Theme = 'light' | 'dark'
 export type TodoItem = { text: string; state: 'todo' | 'doing' | 'done' }
@@ -49,6 +50,7 @@ export type Api = {
   copy_handoff(): Promise<unknown>
   copy_map(): Promise<unknown>
   copy_text(text: string): Promise<unknown>
+  copy_picture(path: string): Promise<boolean>
   pick_files(): Promise<PickedFile[] | null>
   share_files(paths: string[]): Promise<unknown>
   open_chat(url?: string): Promise<Chat & { need_url?: boolean; error?: string }>
@@ -320,6 +322,9 @@ export const cmd = {
     if (!state.shown) return
     await api.copy_text(state.shown.text)
     toast('Copied to clipboard')
+  },
+  async copyPicture(path: string) {
+    if (await api.copy_picture(path)) toast('Picture copied to clipboard')
   },
   select(i: number) {
     if (state.pending) set({ sel: Math.max(0, Math.min(i, state.pending.actions.length - 1)) })

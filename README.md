@@ -63,27 +63,33 @@ To give the AI files, you can:
 | Action | What it does |
 |---|---|
 | `READ path offset limit` | Text with line numbers; Word, Excel, PowerPoint and PDF as a read-only text extract |
-| `LIST path depth` / `GLOB pattern` / `GREP pattern glob i` | Explore and search |
+| `LIST path depth` / `GLOB pattern` / `GREP pattern glob i context` | Explore and search; GREP also searches the text of Word, Excel, PowerPoint and PDF files |
 | `WRITE path` … `@@END` | Create or replace a text file |
 | `EDIT path` `@@OLD`/`@@NEW` … `@@END` | Exact find-and-replace (must match exactly once, or `all=true`) |
 | `PS timeout` … `@@END` | Run Windows PowerShell in the workspace |
-| `PY timeout` … `@@END` | Run Python in the workspace; reports created, modified and deleted files |
+| `PY timeout` … `@@END` | Run Python in the workspace; reports created, modified and deleted files, with a diff of what changed in text and Office files (PS too) |
 | `PS`/`PY background=true name wait until` … `@@END` | Start a script that keeps running (a server, a long job); returns its first output |
 | `OUTPUT id wait until` / `STOP id` | A background process's state and new output / end it |
 | `ASK question multi` … `@@END` | Ask you something, one button per line; your answer is the result |
 | `PLAN title` … `@@END` | A plan for you to approve (with a note) or send back, before anything changes |
 | `DELETE path` | Move to Shotgun's trash |
-| `ATTACH path` | Open Explorer on a file so you can upload it to the chat |
+| `MOVE path to` / `COPY path to` / `MKDIR path` | Move or rename, copy, create folders, inside the workspace (undo-able; `overwrite=true` to replace) |
+| `DIFF path since` | What changed: uncommitted changes in a Git repository, otherwise (or with `since="chat"` or a turn number) the changes made in this chat, from Shotgun's backups |
+| `ATTACH path` | A picture (.png, .jpg, .gif, .webp) goes into the chat with the results; any other file opens in Explorer for you to upload |
 | `SKILL name file` | Load a skill guide from `skills\` |
 | `TODO goal` … `@@END` | The AI's task list (`[ ]`, `[>]`, `[x]` lines): shown in the sidebar and added to the results while items are open |
 
 Actions run in order. When one fails, the changes and scripts after it are skipped (read-only actions still run), and the results tell the AI why.
 
+**Pictures (ATTACH):** with **Paste** or **Send** (After a run), Shotgun pastes the picture into the chat's message box, then the results, in one message. With **Copy**, or if the chat doesn't take it, use **Copy picture** in the results and paste it yourself. With an ordinary browser, Shotgun pastes PNG files (any picture once Pillow is installed); the chat window takes PNG, JPEG, GIF and WebP.
+
+**Git:** when the workspace is in a Git repository and Git is installed, the session message includes its branch, uncommitted changes and last commits. Elsewhere, `DIFF` uses Shotgun's own backups instead.
+
 When an output is too long for the chat, the results keep its start and end, and the full text is saved in `.shotgun\out\` (for the last 20 turns). The results say which lines were cut, so the AI can `READ` them from there instead of running the action again. That folder is the only part of `.shotgun` the AI can read.
 
 ## Safety
 - **Approval modes** (top right): *Ask* (default), *Auto read-only* (runs turns that only read), or *Auto all*. Keep "ask" until you trust the flow.
-- **Workspace only:** paths outside the workspace and the `.shotgun` folder are refused for READ, WRITE, EDIT, DELETE and the other file actions. **Scripts (PS/PY) are not confined**: they run with your permissions. That's what the approval step is for, so read them before you run them.
+- **Workspace only:** paths outside the workspace and the `.shotgun` folder are refused for READ, WRITE, EDIT, DELETE, MOVE, COPY and the other file actions. **Scripts (PS/PY) are not confined**: they run with your permissions. That's what the approval step is for, so read them before you run them.
 - **Undo:** Shotgun backs up every file it changes. Before the first script of a turn, it snapshots the whole workspace (if under 200 MB). **Undo last turn** restores those files and moves files that turn created to `.shotgun\trash`. Undo again to go further back; the last 20 turns are kept.
 - **Log:** every turn is recorded in `.shotgun\log.md`.
 - **Untrusted content:** files the AI reads can contain text that tries to steer it. The approval step protects against that too.
@@ -91,7 +97,7 @@ When an output is too long for the chat, the results keep its start and end, and
 ## Files
 - `shotgun_app.py`: the window: pywebview plus the bridge between the page and the core
 - `web/`: the page's source (React, built with Vite), using [Liquid Glass UI](https://liquidglass.onemorethink.dev) components. To change the interface you need Node.js: `cd web`, `npm ci`, then `npm run build`, which rewrites `ui/`.
-- `ui/`: the built page the app loads. Running Shotgun needs no Node.js. To see it in a browser with sample data, serve `ui/` (`python -m http.server -d ui`) and open `index.html?mock` (add `&pending`, `&results`, `&theme=dark`).
+- `ui/`: the built page the app loads. Running Shotgun needs no Node.js. To see it in a browser with sample data, serve `ui/` (`python -m http.server -d ui`) and open `index.html?mock` (add `&pending`, `&results`, `&pictures`, `&theme=dark`).
 - `shotgun_app_tk.py`: the basic Tkinter window, used when pywebview isn't installed
 - `shotgun_core.py`: parser, actions, snapshots and results (no GUI; tested by `test_core.py`)
 - `prompt_template.md`: the session prompt. Edit it to change how the AI behaves.
