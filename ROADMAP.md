@@ -17,6 +17,7 @@ Tick items here as they ship.
 - [x] **Ask the user.** `@@ASK` with options: Shotgun shows buttons, the answer goes back as the result. (AskUserQuestion)
 - [x] **Plan approval.** `@@PLAN` shows a plan for the user to approve or comment on before anything runs. (Plan mode)
 - [x] **Long-running processes.** `PS`/`PY` with `background=true`, plus `@@OUTPUT id` and `@@STOP id`, for long scripts and servers.
+- [ ] **Chat history.** Each chat's turns (blocks, results, files changed) kept per workspace and browsable in the window, so a past chat can be reviewed or picked up again. (/resume)
 
 ## 3. More capable
 - [x] **`GREP` inside Word, Excel, PowerPoint and PDF files,** reusing READ's text extraction.
