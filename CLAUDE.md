@@ -19,6 +19,7 @@ A Windows desktop app (formerly Sidecar) that lets a **web-only AI** (no API, no
 ```powershell
 cd web; npm ci; npm run build              # type-check the page and rebuild ui/ (needs Node.js)
 .\setup.cmd                                # create .venv if missing, install both requirements, fetch skills if missing, launch
+.\shotgun.cmd                              # just launch, from .venv (runs setup.cmd if there's no .venv)
 python -m pip install -r requirements.txt  # pywebview, for the window
 python shotgun_app.py                      # run the app (--debug opens the WebView devtools)
 python -m unittest test_core test_app -v   # tests (stdlib only)
