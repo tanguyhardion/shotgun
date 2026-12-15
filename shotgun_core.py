@@ -32,16 +32,21 @@ MEMORY_FILE = "SHOTGUN.md"        # project memory: added to the session message
 OLD_DIR = ".sidecar"
 SKIP_DIRS = {SHOTGUN_DIR, OLD_DIR, ".git", "node_modules", "__pycache__", ".venv", "venv", ".idea", ".vscode"}
 SKILLS_DIR = Path(__file__).resolve().parent / "skills"
-READ_ONLY = {"READ", "LIST", "GLOB", "GREP", "SKILL", "TODO"}     # change nothing in the workspace
-BLOCK_ACTIONS = {"WRITE", "EDIT", "PS", "PY", "TODO"}
-LINE_ACTIONS = {"READ", "LIST", "GLOB", "GREP", "DELETE", "ATTACH", "SKILL"}
+# change nothing in the workspace
+READ_ONLY = {"READ", "LIST", "GLOB", "GREP", "SKILL", "TODO", "ASK", "PLAN", "OUTPUT"}
+BLOCK_ACTIONS = {"WRITE", "EDIT", "PS", "PY", "TODO", "ASK", "PLAN"}
+LINE_ACTIONS = {"READ", "LIST", "GLOB", "GREP", "DELETE", "ATTACH", "SKILL", "OUTPUT", "STOP"}
 ALL_ACTIONS = BLOCK_ACTIONS | LINE_ACTIONS
+INTERACTIVE = {"ASK", "PLAN"}     # need the user: a block with one never runs on its own
 REQUIRED = {"READ": "path", "WRITE": "path", "EDIT": "path", "DELETE": "path",
-            "ATTACH": "path", "GLOB": "pattern", "GREP": "pattern", "SKILL": "name"}
+            "ATTACH": "path", "GLOB": "pattern", "GREP": "pattern", "SKILL": "name", "ASK": "question",
+            "STOP": "id"}
 OFFICE_EXT = {".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".pdf"}
 LEGACY_EXT = {".doc", ".xls", ".ppt"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff"}
 TODO_MAX = 30                     # items in the task list
+ASK_MAX = 8                       # options in a question
+BG_MAX = 5                        # background processes running at once, per workspace
 HISTORY_KEEP = 100                # turns kept in .shotgun/history.json, for the hand-off
 
 
@@ -72,6 +77,17 @@ class Action:
     body: str = ""
     edits: list = field(default_factory=list)   # [(old, new), ...]
     line: int = 0
+    answer: str | None = None   # ASK: the user's answer; PLAN: the user's note on approving (set before the turn runs)
+
+    @property
+    def options(self) -> list[str]:
+        """ASK: the choices, one per body line ("- " or "1. " in front is dropped)."""
+        out = []
+        for l in self.body.split("\n"):
+            t = re.sub(r"^\s*(?:[-*]\s+|\d+[.)]\s+)?", "", l).strip()
+            if t:
+                out.append(t[:200])
+        return out
 
     @property
     def path(self):
@@ -82,11 +98,19 @@ class Action:
             items = parse_todo(self.body)
             done = sum(1 for i in items if i["state"] == "done")
             return f"TODO  {done}/{len(items)} done" if items else "TODO  (clear the list)"
+        if self.kind == "ASK":
+            return f"ASK  {self.attrs['question'][:80]}"
+        if self.kind == "PLAN":
+            first = next((l.strip().lstrip("#").strip() for l in self.body.splitlines() if l.strip()), "")
+            return f"PLAN  {(self.attrs.get('title') or first)[:80]}"
+        if self.kind == "OUTPUT" and not self.attrs.get("id"):
+            return "OUTPUT  (all background processes)"
         if self.kind in ("PS", "PY"):
             first = next((l.strip() for l in self.body.splitlines() if l.strip()), "")
             return f"{self.kind}  {first[:70]}"
-        main = self.attrs.get("path") or self.attrs.get("pattern") or self.attrs.get("name") or "."
-        extra = " ".join(f"{k}={v}" for k, v in self.attrs.items() if k not in ("path", "pattern", "name"))
+        main = (self.attrs.get("path") or self.attrs.get("pattern") or self.attrs.get("name")
+                or self.attrs.get("id") or ".")
+        extra = " ".join(f"{k}={v}" for k, v in self.attrs.items() if k not in ("path", "pattern", "name", "id"))
         return f"{self.kind}  {main}" + (f"  ({extra})" if extra else "")
 
 
@@ -203,6 +227,10 @@ def parse(text: str):
                 act.body = "\n".join(body)
             if kind in ("PS", "PY") and not act.body.strip():
                 raise ParseError(f"line {act.line}: @@{kind} has an empty script")
+            if kind == "PLAN" and not act.body.strip():
+                raise ParseError(f"line {act.line}: @@PLAN is empty: write the plan between @@PLAN and @@END")
+            if kind == "ASK" and len(act.options) > ASK_MAX:
+                raise ParseError(f"line {act.line}: @@ASK has {len(act.options)} options; give at most {ASK_MAX}")
         need = REQUIRED.get(kind)
         if kind == "READ" and act.attrs.get("pattern"):
             need = None
@@ -212,7 +240,21 @@ def parse(text: str):
         actions.append(act)
     if not actions:
         raise ParseError("the action block is empty")
+    plans = [a for a in actions if a.kind == "PLAN"]
+    if len(plans) > 1:
+        raise ParseError(f"line {plans[1].line}: one @@PLAN per block")
+    if plans:
+        doing = next((a for a in actions if a.kind not in READ_ONLY), None)
+        if doing:
+            raise ParseError(f"line {doing.line}: @@{doing.kind} can't be in the same block as @@PLAN: a plan is "
+                             "approved before anything changes. Send the plan (with read-only actions at most), "
+                             "wait for the approval, then do the work in the next block")
     return actions
+
+
+def needs_user(actions) -> bool:
+    """A block with a question or a plan waits for the user whatever the approval mode."""
+    return any(a.kind in INTERACTIVE for a in actions)
 
 
 # --------------------------------------------------------------------------- task list
@@ -686,6 +728,140 @@ def run_process(cmd, cwd, timeout, env=None):
     return p.returncode, dec(out), _clean_clixml(dec(err)), time.time() - t0, timed_out
 
 
+class Background:
+    """Processes started by PS/PY background=true. They outlive the turn that starts them, not
+    Shotgun: stop_all() runs when the app closes. Output goes to .shotgun/out/bg_<id>.log, which
+    READ can open."""
+
+    def __init__(self):
+        self._procs: dict[tuple[str, str], dict] = {}   # (workspace root, id) -> entry
+
+    def _key(self, ws, pid: str):
+        return (str(ws.root).lower(), pid.lower())
+
+    def entries(self, ws) -> list[dict]:
+        root = str(ws.root).lower()
+        return [e for (r, _), e in self._procs.items() if r == root]
+
+    def get(self, ws, pid: str) -> dict | None:
+        return self._procs.get(self._key(ws, pid))
+
+    def new_id(self, ws, name: str | None) -> str:
+        if name:
+            pid = re.sub(r"[^\w.-]+", "-", name.strip())[:40].strip("-.") or "bg"
+            e = self.get(ws, pid)
+            if e and e["proc"].poll() is None:
+                raise ActionError(f'a background process named "{pid}" is still running: '
+                                  f'@@STOP id="{pid}" first, or pick another name')
+            return pid
+        n = 1
+        while self.get(ws, f"bg{n}"):
+            n += 1
+        return f"bg{n}"
+
+    def start(self, ws, pid: str, cmd, label: str, env=None) -> dict:
+        running = [e for e in self.entries(ws) if e["proc"].poll() is None]
+        if len(running) >= BG_MAX:
+            raise ActionError(f"{len(running)} background processes are already running "
+                              f"({', '.join(e['id'] for e in running)}); @@STOP one first")
+        d = ws.meta / OUT_DIR
+        d.mkdir(exist_ok=True)
+        log = d / f"bg_{pid}.log"
+        flags = (subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0
+        with open(log, "wb") as f:      # the child keeps its own handle
+            proc = subprocess.Popen(cmd, cwd=str(ws.root), stdin=subprocess.DEVNULL, stdout=f,
+                                    stderr=subprocess.STDOUT, env=env, creationflags=flags)
+        e = {"id": pid, "label": label, "proc": proc, "log": log, "start": time.time(), "end": None,
+             "pos": 0, "stopped": ""}
+        self._procs[self._key(ws, pid)] = e
+        return e
+
+    @staticmethod
+    def status(e) -> str:
+        code = e["proc"].poll()
+        if code is None:
+            return f"running for {_secs(time.time() - e['start'])} (pid {e['proc'].pid})"
+        if e["end"] is None:
+            e["end"] = time.time()
+        how = f"stopped by {e['stopped']}" if e["stopped"] else f"exited with code {code}"
+        return f"{how} after {_secs(e['end'] - e['start'])}"
+
+    @staticmethod
+    def wait(e, secs: float, until: re.Pattern | None = None) -> bool:
+        """Wait until the process ends, `until` matches its new output, or secs pass. True if it matched."""
+        t_end = time.time() + secs
+        while True:
+            if until and until.search(Background.peek(e)):
+                return True
+            if e["proc"].poll() is not None or time.time() >= t_end:
+                return bool(until and until.search(Background.peek(e)))
+            time.sleep(0.2)
+
+    @staticmethod
+    def peek(e) -> str:
+        """The output since the last take(), without moving on."""
+        try:
+            with open(e["log"], "rb") as f:
+                f.seek(e["pos"])
+                return f.read().decode("utf-8", "replace").replace("\r\n", "\n")
+        except OSError:
+            return ""
+
+    @staticmethod
+    def take(e) -> str:
+        """The output since the last take()."""
+        try:
+            with open(e["log"], "rb") as f:
+                f.seek(e["pos"])
+                data = f.read()
+        except OSError:
+            return ""
+        e["pos"] += len(data)
+        return data.decode("utf-8", "replace").replace("\r\n", "\n")
+
+    @staticmethod
+    def kill(e, by: str = "the AI"):
+        p = e["proc"]
+        if p.poll() is None:
+            e["stopped"] = by
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+            else:
+                p.kill()
+            try:
+                p.wait(5)
+            except subprocess.TimeoutExpired:
+                pass
+
+    def stop(self, ws, pid: str, by: str = "the user") -> bool:
+        e = self.get(ws, pid)
+        if not e or e["proc"].poll() is not None:
+            return False
+        self.kill(e, by)
+        return True
+
+    def stop_all(self):
+        for e in list(self._procs.values()):
+            self.kill(e, "Shotgun closing")
+
+    def summary(self, ws) -> list[dict]:
+        """For the page: [{id, label, running, status}], newest first."""
+        out = []
+        for e in sorted(self.entries(ws), key=lambda e: -e["start"]):
+            out.append({"id": e["id"], "label": e["label"], "running": e["proc"].poll() is None,
+                        "status": self.status(e)})
+        return out
+
+
+BACKGROUND = Background()       # one per app: processes outlive the Runner of the turn that started them
+
+
+def _secs(s: float) -> str:
+    s = int(s)
+    return f"{s}s" if s < 60 else f"{s // 60}m {s % 60:02d}s" if s < 3600 else f"{s // 3600}h {s % 3600 // 60:02d}m"
+
+
 # --------------------------------------------------------------------------- running actions
 
 def truncate(s: str, limit: int, saved: str | None = None) -> str:
@@ -760,8 +936,10 @@ def _edit_hint(text: str, old: str) -> str:
 
 
 class Runner:
-    def __init__(self, ws: Workspace, settings: Settings | None = None, attach_cb=None):
+    def __init__(self, ws: Workspace, settings: Settings | None = None, attach_cb=None,
+                 background: Background | None = None):
         self.ws, self.s, self.attach_cb = ws, settings or Settings(), attach_cb
+        self.bg = background or BACKGROUND
         self._where = None          # (turn, action number) while a turn runs: names saved outputs
         self._changed: list[str] = []   # files the turn's actions changed, for the history
 
@@ -999,11 +1177,25 @@ class Runner:
         (self.ws.meta / "todo.json").write_text(json.dumps({"goal": goal, "items": items}), "utf-8")
         return True, "saved. " + format_todo({"goal": goal, "items": items}) + note
 
+    def do_ask(self, a, rec):
+        if a.answer is None or not a.answer.strip():
+            return False, ("the user didn't answer (this Shotgun window can't show questions): "
+                           "ask it in your reply instead")
+        return True, f"The user answered: {a.answer.strip()}"
+
+    def do_plan(self, a, rec):
+        # it runs only once the user approved it: rejecting the block sends rejection_message(plan=True)
+        note = (a.answer or "").strip()
+        return True, ("The user APPROVED the plan." + (f"\nUser's note: {note}" if note else "")
+                      + "\nCarry it out now, starting in your next block; keep the task list current.")
+
     def _script(self, a, rec, cmd, ext):
         note = rec.before_script(self.s.snapshot_limit_mb)
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        if _truthy(a.attrs.get("background", "false")):
+            return self._start_background(a, cmd, env, note)
         timeout = _int(a, "timeout", self.s.default_timeout, lo=1, hi=self.s.max_timeout)
         before = self.ws.scan()
-        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
         code, out, err, secs, timed_out = run_process(cmd, self.ws.root, timeout, env)
         after = self.ws.scan()
         created = [r for r in after if r not in before]
@@ -1024,10 +1216,67 @@ class Runner:
         parts.append("workspace changes: " + ("; ".join(changes) if changes else "none"))
         return code == 0 and not timed_out, "\n".join(parts)
 
+    def _until(self, a):
+        if not a.attrs.get("until"):
+            return None
+        try:
+            return re.compile(a.attrs["until"])
+        except re.error as e:
+            raise ActionError(f"bad until regex: {e}")
+
+    def _bg_report(self, e, matched: bool | None, until) -> str:
+        out = self.bg.take(e)
+        log = f"{SHOTGUN_DIR}/{OUT_DIR}/{e['log'].name}"
+        parts = [f'{e["id"]}: {self.bg.status(e)}']
+        if until is not None:
+            parts.append(f"until={until.pattern!r}: " + ("matched" if matched else "no match yet"))
+        parts.append(("new output:\n" + self._spill(out.rstrip(), self.s.max_output_chars, "bg"))
+                     if out.strip() else "(no new output)")
+        parts.append(f'full log: READ path="{log}"')
+        return "\n".join(parts)
+
+    def _start_background(self, a, cmd, env, note):
+        env["PYTHONUNBUFFERED"] = "1"       # print() shows up in the log as it happens
+        pid = self.bg.new_id(self.ws, a.attrs.get("name"))
+        e = self.bg.start(self.ws, pid, cmd, a.label(), env)
+        until = self._until(a)
+        matched = self.bg.wait(e, _int(a, "wait", 3, lo=0, hi=120), until)
+        running = e["proc"].poll() is None
+        head = (f'started in the background as id="{pid}"; '
+                + ('it is still running: @@OUTPUT id="%s" for more output, @@STOP id="%s" to end it' % (pid, pid)
+                   if running else "it has already ended"))
+        parts = [head] + ([note] if note else []) + [self._bg_report(e, matched, until)]
+        ok = running or e["proc"].returncode == 0
+        return ok, "\n".join(parts)
+
+    def do_output(self, a, rec):
+        if not a.attrs.get("id"):
+            es = sorted(self.bg.entries(self.ws), key=lambda e: e["start"])
+            if not es:
+                return True, "no background processes (they end when Shotgun closes)"
+            return True, "\n".join(f'{e["id"]}: {self.bg.status(e)}  ({e["label"]})' for e in es)
+        e = self.bg.get(self.ws, a.attrs["id"])
+        if not e:
+            known = ", ".join(x["id"] for x in self.bg.entries(self.ws)) or "none"
+            raise ActionError(f'no background process "{a.attrs["id"]}" (known: {known}; they end when '
+                              "Shotgun closes)")
+        until = self._until(a)
+        matched = self.bg.wait(e, _int(a, "wait", 0, lo=0, hi=120), until)
+        return True, self._bg_report(e, matched, until)
+
+    def do_stop(self, a, rec):
+        e = self.bg.get(self.ws, a.attrs["id"])
+        if not e:
+            raise ActionError(f'no background process "{a.attrs["id"]}"')
+        was = e["proc"].poll() is None
+        if was:
+            self.bg.kill(e, "the AI")
+        return True, ("stopped. " if was else "it had already ended. ") + self._bg_report(e, None, None)
+
     def do_py(self, a, rec):
         tmp = self.ws.meta / "tmp"
         tmp.mkdir(exist_ok=True)
-        f = tmp / f"turn{rec.turn:04d}_line{a.line}.py"
+        f = tmp / f"turn{rec.turn:04d}_line{a.line}.py"   # kept: a background script still reads it
         f.write_text(a.body + "\n", "utf-8")
         return self._script(a, rec, [python_exe(), "-X", "utf8", str(f)], ".py")
 
@@ -1055,7 +1304,8 @@ class Runner:
         handlers = {"READ": self.do_read, "LIST": self.do_list, "GLOB": self.do_glob, "GREP": self.do_grep,
                     "WRITE": self.do_write, "EDIT": self.do_edit, "DELETE": self.do_delete,
                     "ATTACH": self.do_attach, "PS": self.do_ps, "PY": self.do_py, "SKILL": self.do_skill,
-                    "TODO": self.do_todo}
+                    "TODO": self.do_todo, "ASK": self.do_ask, "PLAN": self.do_plan, "OUTPUT": self.do_output,
+                    "STOP": self.do_stop}
         self._changed = []
         done = []                   # (label, status) for the history
         keep_going = getattr(actions, "keep_going", False)
@@ -1085,7 +1335,8 @@ class Runner:
                     pass
             # scripts cut stdout and stderr themselves; leave room for both plus the summary lines
             limit = (45000 if a.kind == "SKILL" else 30000 if a.kind == "READ" and not a.path
-                     else self.s.max_output_chars * 2 if a.kind in ("PS", "PY") else self.s.max_output_chars)
+                     else self.s.max_output_chars * 2 if a.kind in ("PS", "PY", "OUTPUT", "STOP")
+                     else self.s.max_output_chars)
             blocks.append(f"[{i}] {a.label()}  -> {status}\n{self._spill(out, limit)}")
             if not ok:
                 failed.append(i)
@@ -1149,8 +1400,17 @@ def preview(ws: Workspace, a: Action) -> str:
             return f"EDIT {ws.rel(full)}: {count} replacement(s)\n\n{_diff(text, new, ws.rel(full), 400)}"
         if a.kind in ("PS", "PY"):
             lang = "PowerShell" if a.kind == "PS" else "Python"
+            if _truthy(a.attrs.get("background", "false")):
+                return f"RUN {lang} in the background (until stopped or Shotgun closes)\n\n{a.body}"
             t = a.attrs.get("timeout", "default")
             return f"RUN {lang} in the workspace (timeout {t})\n\n{a.body}"
+        if a.kind == "ASK":
+            multi = " (several answers allowed)" if _truthy(a.attrs.get("multi", "false")) else ""
+            return f"QUESTION{multi}: {a.attrs['question']}\n\n" + "\n".join(a.options)
+        if a.kind == "PLAN":
+            return f"PLAN: {a.label()[len('PLAN'):].strip()}\n\n{a.body.strip()}"
+        if a.kind == "STOP":
+            return f"STOP background process {a.attrs['id']}"
         if a.kind == "DELETE":
             return f"DELETE {a.path}  (moved to .shotgun/trash; undo-able)"
         if a.kind == "ATTACH":
@@ -1171,8 +1431,11 @@ def parse_error_message(e: Exception) -> str:
             "line @@DONE; WRITE/EDIT/PS/PY end with a line @@END; EDIT uses @@OLD / @@NEW sections.")
 
 
-def rejection_message(feedback: str) -> str:
+def rejection_message(feedback: str, plan: bool = False) -> str:
     fb = feedback.strip() or "(no reason given)"
+    if plan:
+        return (f"{MARKER} RESULTS (nothing ran)\n\nThe user did NOT approve your plan yet, so nothing was run.\n"
+                f"User's feedback: {fb}\nRevise the plan and send it again as a new @@PLAN (or ask what's unclear).")
     return (f"{MARKER} RESULTS (nothing ran)\n\nThe user REJECTED this action block, so nothing was "
             f"run or changed.\nUser's feedback: {fb}\nAdjust your plan and send a new block.")
 

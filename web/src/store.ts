@@ -14,7 +14,14 @@ export type Action = {
   body: string
   stats?: string
   fails?: boolean
+  /** ASK only. */
+  question?: string
+  options?: string[]
+  multi?: boolean
 }
+/** The user's side of an ASK (options picked, own answer) or a PLAN (a note on approving). */
+export type Answer = { picked: string[]; other: string }
+export type Proc = { id: string; label: string; running: boolean; status: string }
 export type Output = { title: string; kind: string; ok: boolean; turn?: number; text: string; time: string }
 export type PickedFile = { path: string; name: string; inside: boolean; exists: boolean }
 export type Theme = 'light' | 'dark'
@@ -22,7 +29,7 @@ export type TodoItem = { text: string; state: 'todo' | 'doing' | 'done' }
 export type Todo = { goal: string; items: TodoItem[] }
 
 export type Api = {
-  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; watch: boolean; theme: Theme; todo?: Todo }>
+  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; watch: boolean; theme: Theme; todo?: Todo; procs?: Proc[] }>
   set_mode(mode: number): Promise<unknown>
   set_back(back: number): Promise<unknown>
   set_watch(watch: boolean): Promise<unknown>
@@ -31,7 +38,8 @@ export type Api = {
   open_workspace(): Promise<unknown>
   read_clipboard(): Promise<unknown>
   load_text(text: string): Promise<unknown>
-  run(): Promise<unknown>
+  run(answers?: Record<number, string>): Promise<unknown>
+  stop_process(id: string): Promise<unknown>
   reject(feedback: string): Promise<unknown>
   undo(): Promise<unknown>
   copy_instructions(): Promise<unknown>
@@ -75,13 +83,17 @@ export type State = {
   theme: Theme
   /** The AI's task list (@@TODO), kept per workspace. */
   todo: Todo
+  /** Answers to the pending block's ASKs and the note on its PLAN, by action index. */
+  answers: Record<number, Answer>
+  /** Background processes the AI started (PS/PY background=true). */
+  procs: Proc[]
   status: { msg: string; kind: string }
   modal: ModalRequest | null
 }
 
 let state: State = {
   ready: false, ws: null, view: 'idle', pending: null, block: 0, sel: 0, running: false, at: null,
-  history: [], shown: null, todo: { goal: '', items: [] }, watch: true, mode: 0, back: 0, theme: 'light',   // as the page's CSS starts, until boot() applies the saved theme
+  history: [], shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], watch: true, mode: 0, back: 0, theme: 'light',   // as the page's CSS starts, until boot() applies the saved theme
   status: { msg: 'Starting…', kind: 'idle' }, modal: null,
 }
 const listeners = new Set<() => void>()
@@ -124,7 +136,7 @@ export async function boot(bridge: Api) {
   const st = await api.init()
   applyTheme(st.theme)
   home({
-    ready: true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, watch: st.watch, todo: st.todo ?? state.todo,
+    ready: true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, watch: st.watch, todo: st.todo ?? state.todo, procs: st.procs ?? [],
     status: {
       msg: st.workspace ? 'Ready. Copy the session to start a chat, or copy an @@ACTIONS block.'
                         : 'Choose a workspace folder to start.',
@@ -137,9 +149,12 @@ export async function boot(bridge: Api) {
 const handlers: Record<string, (d: never) => void> = {
   status: (d: { msg: string; kind: string }) => set({ status: d }),
   todo: (d: Todo) => set({ todo: d }),
+  procs: (d: Proc[]) => set({ procs: d }),
   need_workspace: () => { if (!state.ws) set({ view: 'setup' }) },
+  // a question or a plan is what the user has to deal with first: show it
   pending: (d: { actions: Action[]; turn?: number }) =>
-    set({ pending: d, block: state.block + 1, sel: 0, running: false, at: null, view: 'review' }),
+    set({ pending: d, block: state.block + 1, sel: Math.max(0, d.actions.findIndex(isInteractive)), answers: {},
+          running: false, at: null, view: 'review' }),
   running: (d: { turn: number }) => {
     if (state.pending) set({ running: true, at: 0, sel: 0, pending: { ...state.pending, turn: d.turn } })
   },
@@ -163,6 +178,21 @@ const handlers: Record<string, (d: never) => void> = {
   },
 }
 export const receive = ({ event, data }: { event: string; data: unknown }) => handlers[event]?.(data as never)
+
+/* ------------------------------------------------------------------ questions and plans */
+export const isInteractive = (a: Action) => a.kind === 'ASK' || a.kind === 'PLAN'
+
+/** The answer as the AI reads it: the options picked, then the user's own words. */
+export function answerText(a: Action, ans?: Answer) {
+  if (!ans) return ''
+  const other = ans.other.trim()
+  if (a.kind === 'PLAN') return other
+  return a.multi ? [...ans.picked, ...(other ? [other] : [])].join('; ') : other || ans.picked[0] || ''
+}
+
+/** Indexes of the pending block's questions that have no answer yet. */
+export const unanswered = (s: State = state) =>
+  (s.pending?.actions ?? []).flatMap((a, i) => (a.kind === 'ASK' && !answerText(a, s.answers[i]) ? [i] : []))
 
 /* ------------------------------------------------------------------ commands */
 const ask = (request: Omit<ModalRequest, 'resolve'>) =>
@@ -223,11 +253,37 @@ export const cmd = {
   },
   async run() {
     if (!state.pending || state.running || state.view !== 'review') return
-    await api.run()
+    const missing = unanswered()
+    if (missing.length) {
+      set({ sel: missing[0] })
+      toast(missing.length === 1 ? 'Answer the question first' : 'Answer the questions first')
+      return
+    }
+    const answers: Record<number, string> = {}
+    state.pending.actions.forEach((a, i) => { if (isInteractive(a)) answers[i] = answerText(a, state.answers[i]) })
+    await api.run(answers)
   },
+  answer(i: number, patch: Partial<Answer>) {
+    const cur = state.answers[i] ?? { picked: [], other: '' }
+    set({ answers: { ...state.answers, [i]: { ...cur, ...patch } } })
+  },
+  /** ASK: picks an option (single choice) or ticks it on and off (multi=true). */
+  pick(i: number, option: string) {
+    const a = state.pending?.actions[i]
+    if (!a || a.kind !== 'ASK') return
+    const cur = state.answers[i] ?? { picked: [], other: '' }
+    if (!a.multi) return cmd.answer(i, { picked: [option], other: '' })
+    const on = cur.picked.includes(option)
+    cmd.answer(i, { picked: on ? cur.picked.filter((p) => p !== option) : [...cur.picked, option] })
+  },
+  stopProcess: (id: string) => void api.stop_process(id),
   async reject() {
     if (!state.pending || state.running) return
-    const feedback = await ask({
+    const plan = state.pending.actions.some((a) => a.kind === 'PLAN')
+    const feedback = await ask(plan ? {
+      title: 'Send the plan back', text: 'Tell the AI what to change. It revises the plan and sends it again.', ok: 'Send back',
+      input: { placeholder: 'e.g. Keep the old file names; do the charts first.' },
+    } : {
       title: 'Reject this block', text: 'Tell the AI why, so it can try something else. Optional.', ok: 'Reject',
       input: { placeholder: "e.g. Don't touch the original file; write a copy instead." },
     })

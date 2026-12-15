@@ -388,6 +388,123 @@ class TodoAndHandoffTests(Base):
         self.assertIn("No turns were run in that chat.", core.build_handoff(self.ws, "v1"))
 
 
+class AskAndPlanTests(Base):
+    ASK = ['@@ASK question="Which template?"', "- report_2025.docx", "2. report_2024.docx", "@@END"]
+
+    def test_parse_ask(self):
+        a = core.parse(block(*self.ASK))[0]
+        self.assertEqual(a.options, ["report_2025.docx", "report_2024.docx"])
+        self.assertEqual(a.label(), "ASK  Which template?")
+        self.assertTrue(core.needs_user([a]))
+        self.assertIn(a.kind, core.READ_ONLY)
+        with self.assertRaisesRegex(core.ParseError, 'needs question='):
+            core.parse(block("@@ASK", "x", "@@END"))
+        with self.assertRaisesRegex(core.ParseError, "at most 8"):
+            core.parse(block('@@ASK question="q"', *[f"o{i}" for i in range(9)], "@@END"))
+        self.assertEqual(core.parse(block('@@ASK question="Name?"', "@@END"))[0].options, [])
+        self.assertTrue(core.preview(self.ws, a).startswith("QUESTION: Which template?\n\nreport_2025.docx"))
+
+    def test_run_ask(self):
+        acts = core.parse(block(*self.ASK, '@@LIST path="."'))
+        acts[0].answer = "report_2024.docx"
+        text, ok, = self.runner.run_turn(acts, 1)[::2]
+        self.assertTrue(ok)
+        self.assertIn("[1] ASK  Which template?  -> ok\nThe user answered: report_2024.docx", text)
+        # unanswered (the Tk window, say): a failure that tells the AI to ask in prose
+        text, ok = self.run_block(*self.ASK)
+        self.assertFalse(ok)
+        self.assertIn("ask it in your reply instead", text)
+
+    def test_plan(self):
+        plan = ['@@PLAN title="Restructure"', "1. move files", "2. fix imports", "@@END"]
+        acts = core.parse(block(*plan, '@@TODO', "[ ] move files", "@@END", '@@READ path="."'))
+        self.assertEqual(acts[0].label(), "PLAN  Restructure")
+        self.assertEqual(core.parse(block("@@PLAN", "# Do it", "1. x", "@@END"))[0].label(), "PLAN  Do it")
+        self.assertTrue(core.preview(self.ws, acts[0]).startswith("PLAN: Restructure\n\n1. move files"))
+        acts[0].answer = "skip step 2"
+        text, _, ok = self.runner.run_turn(acts, 1)
+        self.assertTrue(ok)
+        self.assertIn("The user APPROVED the plan.\nUser's note: skip step 2", text)
+        with self.assertRaisesRegex(core.ParseError, "can't be in the same block as @@PLAN"):
+            core.parse(block(*plan, '@@WRITE path="a.txt"', "x", "@@END"))
+        with self.assertRaisesRegex(core.ParseError, "one @@PLAN per block"):
+            core.parse(block(*plan, *plan))
+        with self.assertRaisesRegex(core.ParseError, "@@PLAN is empty"):
+            core.parse(block("@@PLAN", "@@END"))
+        self.assertIn("did NOT approve your plan", core.rejection_message("too big", plan=True))
+        self.assertIn("REJECTED this action block", core.rejection_message("no"))
+
+
+class BackgroundTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.bg = core.Background()
+        self.runner = core.Runner(self.ws, core.Settings(default_timeout=60), background=self.bg)
+
+    def tearDown(self):
+        self.bg.stop_all()
+        super().tearDown()
+
+    def test_start_output_stop(self):
+        text, ok = self.run_block('@@PY background=true name="srv" wait=20 until="ready"',
+                                  "import time", "print('ready', flush=True)",
+                                  "for i in range(600):", "    print('tick', i, flush=True); time.sleep(0.05)", "@@END")
+        self.assertTrue(ok, text)
+        self.assertIn('started in the background as id="srv"; it is still running', text)
+        self.assertIn("until='ready': matched", text)
+        self.assertIn('full log: READ path=".shotgun/out/bg_srv.log"', text)
+        self.assertEqual([p["id"] for p in self.bg.summary(self.ws)], ["srv"])
+        self.assertTrue(self.bg.summary(self.ws)[0]["running"])
+        # the same name can't start twice while it runs
+        text, ok = self.run_block('@@PY background=true name="srv"', "print(1)", "@@END")
+        self.assertFalse(ok)
+        self.assertIn('"srv" is still running', text)
+        text, ok = self.run_block('@@OUTPUT id="srv" wait=20 until="tick 5\\b"')
+        self.assertTrue(ok, text)
+        self.assertIn("matched", text)
+        self.assertIn("tick 5", text)
+        self.assertNotIn("ready", text.split("new output:")[1])     # only what's new since the last look
+        text, _ = self.run_block("@@OUTPUT")
+        self.assertIn("srv: running for", text)
+        text, ok = self.run_block('@@STOP id="srv"')
+        self.assertTrue(ok)
+        self.assertIn("stopped. srv: stopped by the AI after", text)
+        self.assertFalse(self.bg.summary(self.ws)[0]["running"])
+        log, _ = self.run_block('@@READ path=".shotgun/out/bg_srv.log"')
+        self.assertIn("ready", log)
+        text, ok = self.run_block('@@OUTPUT id="nope"')
+        self.assertFalse(ok)
+        self.assertIn("known: srv", text)
+
+    def test_ends_by_itself_and_ids(self):
+        text, ok = self.run_block("@@PY background=true wait=20", "import sys; print('bye'); sys.exit(3)", "@@END")
+        self.assertFalse(ok)        # it ended with an error before the wait was over
+        self.assertIn('id="bg1"; it has already ended', text)
+        self.assertIn("exited with code 3", text)
+        self.assertIn("bye", text)
+        text, ok = self.run_block("@@PY background=true wait=20", "print('ok')", "@@END")
+        self.assertTrue(ok)
+        self.assertIn('id="bg2"', text)
+        self.assertIn("RUN Python in the background", core.preview(self.ws, core.parse(
+            block("@@PY background=true", "x", "@@END"))[0]))
+
+    def test_limit_and_user_stop(self):
+        for i in range(core.BG_MAX):
+            _, ok = self.run_block("@@PY background=true wait=0", "import time; time.sleep(60)", "@@END")
+            self.assertTrue(ok)
+        text, ok = self.run_block("@@PY background=true wait=0", "print(1)", "@@END")
+        self.assertFalse(ok)
+        self.assertIn("STOP one first", text)
+        self.assertTrue(self.bg.stop(self.ws, "bg1"))
+        self.assertFalse(self.bg.stop(self.ws, "bg1"))
+        text, _ = self.run_block('@@OUTPUT id="bg1"')
+        self.assertIn("stopped by the user", text)
+        # another workspace sees none of them
+        (self.dir / "sub").mkdir()
+        other = core.Workspace(self.dir / "sub")
+        self.assertEqual(self.bg.summary(other), [])
+
+
 class OfficeDetectionTests(unittest.TestCase):
     def test_find_office(self):
         import winreg

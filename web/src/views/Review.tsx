@@ -6,11 +6,12 @@ import { GlassButton, GlassSlideToConfirm } from '@/components/liquid-glass'
 import { Icon, type IconName } from '../icons'
 import { TodoList, parseTodo } from '../Todo'
 import { plural } from '../results'
-import { cmd, useStore, type Action } from '../store'
+import { answerText, cmd, unanswered, useStore, type Action } from '../store'
 
 const KIND_ICON: Record<string, IconName> = {
   READ: 'eye', LIST: 'map', GLOB: 'search', GREP: 'search', SKILL: 'book', WRITE: 'plus',
   EDIT: 'edit', ATTACH: 'pin', DELETE: 'trash', PS: 'term', PY: 'term', TODO: 'list',
+  ASK: 'help', PLAN: 'map', OUTPUT: 'term', STOP: 'stop',
 }
 
 function Stats({ stats = '' }: { stats?: string }) {
@@ -20,7 +21,8 @@ function Stats({ stats = '' }: { stats?: string }) {
 }
 
 export function Review() {
-  const { pending, sel, running, at, block } = useStore()
+  const s = useStore()
+  const { pending, sel, running, at, block, answers } = s
   const list = useRef<HTMLOListElement>(null)
   useEffect(() => {
     list.current?.focus({ preventScroll: true })
@@ -35,12 +37,21 @@ export function Review() {
   const read = count('read'), change = count('change'), risky = count('risky')
   const fail = actions.filter((a) => a.fails).length
   const current = actions[sel]
+  const plan = actions.some((a) => a.kind === 'PLAN')
+  const asks = actions.filter((a) => a.kind === 'ASK').length
+  const open = unanswered(s).length
+  // a block of nothing but questions (and reads) is answered, not run
+  const verb = plan ? 'Approve plan' : asks && !change && !risky ? (asks === 1 ? 'Send answer' : 'Send answers') : 'Run turn'
+  const title = running ? `Running ${plural(actions.length, 'action')}…`
+    : plan ? 'The AI proposes a plan'
+    : asks && !change && !risky ? (asks === 1 ? 'The AI asks you' : `The AI asks you ${asks} things`)
+    : `${plural(actions.length, 'action')} to review`
 
   return (
     <section className="view">
       <header className="view-head">
         <div>
-          <h1>{running ? `Running ${plural(actions.length, 'action')}…` : `${plural(actions.length, 'action')} to review`}</h1>
+          <h1>{title}</h1>
           {turn ? <p className="view-sub">Turn {turn}</p> : null}
         </div>
         <div className="summary">
@@ -48,6 +59,7 @@ export function Review() {
           {change > 0 && <span className="pill change"><i />{plural(change, 'file change')}</span>}
           {risky > 0 && <span className="pill risky"><i />{risky} script/delete</span>}
           {fail > 0 && <span className="pill fail"><Icon name="alert" />{fail} will fail</span>}
+          {open > 0 && !running && <span className="pill ask"><Icon name="help" />{open} to answer</span>}
         </div>
       </header>
 
@@ -60,18 +72,25 @@ export function Review() {
                 <span className="act-n">{state === 'ok' ? <Icon name="check" /> : state === 'running' ? <span className="spinner" /> : i + 1}</span>
                 <span className={`kind ${a.group}`}>{a.kind}</span>
                 <span className="act-target" title={a.label}>{a.target || '.'}</span>
-                <span className="act-stats"><Stats stats={a.stats} /></span>
+                <span className="act-stats">
+                  {a.kind === 'ASK' ? (answerText(a, answers[i]) ? <span className="a">answered</span> : <span className="q">to answer</span>)
+                    : <Stats stats={a.stats} />}
+                </span>
                 {a.fails && <span className="act-warn"><Icon name="alert" />Will fail as written</span>}
               </li>
             )
           })}
         </ol>
-        {current && <Preview a={current} key={`${block}:${sel}`} />}
+        {current && <Preview a={current} i={sel} key={`${block}:${sel}`} />}
       </div>
 
       <div className="actionbar">
         {running ? (
           <span className="running-note"><span className="spinner" />Running. Results go to your clipboard when it's done.</span>
+        ) : open > 0 ? (
+          <GlassButton size="lg" disabled icon={<Icon name="help" />} iconPosition="start">
+            {open === 1 ? 'Answer the question to go on' : `Answer ${open} questions to go on`}
+          </GlassButton>
         ) : risky > 0 ? (
           // scripts and deletes: a stray click must not run them
           <div className="run-slide">
@@ -79,20 +98,26 @@ export function Review() {
           </div>
         ) : (
           <GlassButton material="tinted" size="lg" className="bg-(--fill) text-white" icon={<Icon name="play" />} iconPosition="start" onClick={() => void cmd.run()}>
-            Run turn
+            {verb}
           </GlassButton>
         )}
         <GlassButton size="lg" disabled={running} icon={<Icon name="x" />} iconPosition="start" onClick={() => void cmd.reject()}>
-          Reject…
+          {plan ? 'Send back…' : 'Reject…'}
         </GlassButton>
-        <span className="actionbar-hint"><kbd>Ctrl</kbd> <kbd>Enter</kbd> runs. <kbd>↑</kbd> <kbd>↓</kbd> step through.</span>
+        <span className="actionbar-hint">
+          <kbd>Ctrl</kbd> <kbd>Enter</kbd> {plan ? 'approves' : asks ? 'sends' : 'runs'}.{' '}
+          {current?.kind === 'ASK' && current.options?.length ? <><kbd>1</kbd>–<kbd>{Math.min(current.options.length, 8)}</kbd> pick. </> : null}
+          <kbd>↑</kbd> <kbd>↓</kbd> step through.
+        </span>
       </div>
     </section>
   )
 }
 
-function Preview({ a }: { a: Action }) {
-  const title = a.mode === 'todo' ? a.head.replace(/^TASK LIST:? ?/, '') || 'Task list' : a.mode === 'info' ? a.target || '.' : a.head.startsWith(a.kind + ' ') ? a.head.slice(a.kind.length + 1) : a.head
+function Preview({ a, i }: { a: Action; i: number }) {
+  const title = a.mode === 'todo' ? a.head.replace(/^TASK LIST:? ?/, '') || 'Task list'
+    : a.mode === 'ask' ? 'Question' : a.mode === 'plan' ? a.target || 'Plan'
+    : a.mode === 'info' ? a.target || '.' : a.head.startsWith(a.kind + ' ') ? a.head.slice(a.kind.length + 1) : a.head
   return (
     <div className="preview">
       <div className="preview-head">
@@ -106,6 +131,8 @@ function Preview({ a }: { a: Action }) {
           : a.mode === 'code' ? <Code text={a.body} />
           : a.mode === 'fail' ? <Fail body={a.body} />
           : a.mode === 'todo' ? <TodoPreview body={a.body} />
+          : a.mode === 'ask' ? <Ask a={a} i={i} />
+          : a.mode === 'plan' ? <Plan a={a} i={i} />
           : <Info a={a} />}
       </div>
     </div>
@@ -119,6 +146,79 @@ const TodoPreview = ({ body }: { body: string }) => (
   </>
 )
 
+/** A question from the AI: an option per button, and a box for the user's own answer. */
+function Ask({ a, i }: { a: Action; i: number }) {
+  const { answers, running } = useStore()
+  const ans = answers[i] ?? { picked: [], other: '' }
+  const opts = a.options ?? []
+  return (
+    <div className="ask">
+      <p className="ask-q">{a.question}</p>
+      {opts.length > 0 && (
+        <div className="ask-opts" role={a.multi ? 'group' : 'radiogroup'} aria-label={a.question}>
+          {opts.map((o, k) => {
+            const on = ans.picked.includes(o)
+            return (
+              <button key={k} type="button" className="ask-opt" disabled={running}
+                role={a.multi ? 'checkbox' : 'radio'} aria-checked={on} onClick={() => cmd.pick(i, o)}>
+                <span className="ask-key">{k + 1}</span>
+                <span className="ask-box">{on && <Icon name="check" />}</span>
+                <span className="ask-text">{o}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+      <label className="ask-other">
+        <span>{opts.length ? (a.multi ? 'Anything to add' : 'Or answer in your own words') : 'Your answer'}</span>
+        <textarea spellCheck={false} disabled={running} value={ans.other} autoFocus={!opts.length}
+          placeholder={a.multi ? 'Optional' : 'Type an answer…'}
+          onChange={(e) => cmd.answer(i, a.multi ? { other: e.target.value } : { other: e.target.value, picked: e.target.value.trim() ? [] : ans.picked })} />
+      </label>
+      {a.multi && <p className="ask-hint">Pick as many as apply.</p>}
+    </div>
+  )
+}
+
+/** The AI's plan, with a box for a note that goes with the approval. */
+function Plan({ a, i }: { a: Action; i: number }) {
+  const { answers, running } = useStore()
+  return (
+    <>
+      <div className="notice"><Icon name="map" /><div>Nothing has changed yet. Approve the plan and the AI carries it out, or send it back with what to change.</div></div>
+      <Markdown text={a.body} />
+      <label className="ask-other plan-note">
+        <span>Note with your approval (optional)</span>
+        <textarea spellCheck={false} disabled={running} value={answers[i]?.other ?? ''}
+          placeholder="e.g. Go ahead, but keep a copy of the original file."
+          onChange={(e) => cmd.answer(i, { other: e.target.value })} />
+      </label>
+    </>
+  )
+}
+
+/** Just enough markdown for a plan: headings, lists, `code` and **bold**. */
+function Markdown({ text }: { text: string }) {
+  const inline = (s: string) => s.split(/(`[^`]+`|\*\*[^*]+\*\*)/).map((p, k) =>
+    p.startsWith('`') && p.endsWith('`') && p.length > 1 ? <code key={k}>{p.slice(1, -1)}</code>
+      : p.startsWith('**') && p.endsWith('**') && p.length > 3 ? <b key={k}>{p.slice(2, -2)}</b> : p)
+  return (
+    <div className="md">
+      {text.split('\n').map((l, k) => {
+        const h = /^(#{1,6})\s+(.*)$/.exec(l)
+        if (h) return <p key={k} className={`md-h md-h${Math.min(h[1].length, 3)}`}>{inline(h[2])}</p>
+        const li = /^(\s*)([-*]|\d+[.)])\s+(.*)$/.exec(l)
+        if (li) return (
+          <p key={k} className="md-li" style={{ paddingLeft: 18 + Math.min(li[1].length, 8) * 6 }}>
+            <span className="md-mark">{/\d/.test(li[2]) ? li[2] : '•'}</span>{inline(li[3])}
+          </p>
+        )
+        return l.trim() ? <p key={k}>{inline(l)}</p> : <div key={k} className="md-gap" />
+      })}
+    </div>
+  )
+}
+
 const Fail = ({ body }: { body: string }) => (
   <div className="notice bad">
     <Icon name="alert" />
@@ -131,12 +231,14 @@ const Fail = ({ body }: { body: string }) => (
 
 /** Read-only actions and one-liners. */
 function Info({ a }: { a: Action }) {
-  const note = {
+  let note = {
     read: 'Read-only: nothing in the workspace changes.',
     change: a.kind === 'ATTACH' ? 'Explorer opens with the file selected, so you can upload it to the chat.'
                                 : 'Changes files in the workspace. Undo last turn restores them.',
     risky: 'Moves the file to .shotgun\\trash. Undo last turn brings it back.',
   }[a.group]
+  if (a.kind === 'STOP') note = 'Ends a background process the AI started, and its child processes.'
+  else if (a.kind === 'OUTPUT') note = "Read-only: shows a background process's state and its new output."
   const kv = a.body.split('\n').map((l) => /^(\w+) = (.*)$/.exec(l)).filter((m) => m !== null)
   return (
     <>

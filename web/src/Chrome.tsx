@@ -121,6 +121,29 @@ export function Sidebar() {
         </section>
       )}
 
+      {s.procs.length > 0 && (
+        <section className="side-section">
+          <h2 className="side-title">
+            Background<span className="side-count">{s.procs.filter((p) => p.running).length} running</span>
+          </h2>
+          <ul className="procs">
+            {s.procs.map((p) => (
+              <li key={p.id} data-running={p.running} title={p.label}>
+                <span className={`proc-dot${p.running ? ' on' : ''}`} />
+                <span className="proc-id">{p.id}</span>
+                {p.running ? (
+                  <button className="proc-stop" aria-label={`Stop ${p.id}`} title={`Stop ${p.id} (and its child processes)`}
+                    onClick={() => cmd.stopProcess(p.id)}>
+                    <Icon name="stop" />Stop
+                  </button>
+                ) : <span />}
+                <span className="proc-status">{p.status}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="side-section grow">
         <h2 className="side-title">Activity</h2>
         {s.history.length === 0 ? (

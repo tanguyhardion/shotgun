@@ -40,10 +40,12 @@ python shotgun_app.py
 
    The instructions carry a version (`v1a2b3c`). If Shotgun's prompt or skills change, **Copy session** says your agent's instructions are out of date, and the AI mentions it too: copy them again and update the agent.
 4. When the AI answers with an action block, click the code block's **copy** button. Shotgun picks it up from the clipboard, comes to the front and lists each action for review. Step through them with ↑/↓: edits and overwrites show as a diff with line numbers, scripts show the full code, and actions that will fail as written are flagged before you run anything.
-5. Click **Run turn** (Ctrl+Enter), or **Reject…** with a reason for the AI.
+5. Click **Run turn** (Ctrl+Enter), or **Reject…** with a reason for the AI. When the AI asks you something (`@@ASK`), click an option (or press 1–8) or type your own answer, then **Send answer**. When it proposes a plan (`@@PLAN`), **Approve plan**, with an optional note, or **Send back…** with what to change. Questions and plans always wait for you, whatever the approval mode.
 6. The results are copied for you and shown action by action. Paste them into the chat. Repeat until the AI says it's done.
 
 **Long tasks:** the AI keeps a task list (`@@TODO`) that shows in the sidebar. When a chat's context fills up, click **Continue in new chat**: it copies a session message with the goal, the task list, the files changed and what each turn did, so a new chat with the agent picks up where the old one stopped. (Shotgun counts a chat from your last **Copy session** or **Continue in new chat**.)
+
+**Background processes:** the AI can start a server or a long script with `background=true` and check on it later. Running ones are listed under **Background** in the sidebar, where **Stop** ends one. They all end when Shotgun closes.
 
 Everything Shotgun copied for the chat this session (turns, rejections, undo notes, prompts) is listed under **Activity** in the sidebar; click one to see it again or **Copy again**.
 
@@ -62,12 +64,16 @@ To give the AI files, you can:
 | `EDIT path` `@@OLD`/`@@NEW` … `@@END` | Exact find-and-replace (must match exactly once, or `all=true`) |
 | `PS timeout` … `@@END` | Run Windows PowerShell in the workspace |
 | `PY timeout` … `@@END` | Run Python in the workspace; reports created, modified and deleted files |
+| `PS`/`PY background=true name wait until` … `@@END` | Start a script that keeps running (a server, a long job); returns its first output |
+| `OUTPUT id wait until` / `STOP id` | A background process's state and new output / end it |
+| `ASK question multi` … `@@END` | Ask you something, one button per line; your answer is the result |
+| `PLAN title` … `@@END` | A plan for you to approve (with a note) or send back, before anything changes |
 | `DELETE path` | Move to Shotgun's trash |
 | `ATTACH path` | Open Explorer on a file so you can upload it to the chat |
 | `SKILL name file` | Load a skill guide from `skills\` |
 | `TODO goal` … `@@END` | The AI's task list (`[ ]`, `[>]`, `[x]` lines): shown in the sidebar and added to the results while items are open |
 
-Actions run in order. When one fails, the rest are skipped, and the results tell the AI why.
+Actions run in order. When one fails, the changes and scripts after it are skipped (read-only actions still run), and the results tell the AI why.
 
 When an output is too long for the chat, the results keep its start and end, and the full text is saved in `.shotgun\out\` (for the last 20 turns). The results say which lines were cut, so the AI can `READ` them from there instead of running the action again. That folder is the only part of `.shotgun` the AI can read.
 

@@ -28,6 +28,8 @@ const PATHS = {
   next: <><path d="M4.5 12h12" /><path d="m12.5 7 5 5-5 5" /></>,
   circle: <circle cx="12" cy="12" r="7" />,
   dot: <><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none" /></>,
+  help: <><circle cx="12" cy="12" r="8.5" /><path d="M9.7 9.6a2.4 2.4 0 1 1 3.3 2.2c-.6.3-1 .8-1 1.5v.4M12 16.6v.1" /></>,
+  stop: <rect x="6.5" y="6.5" width="11" height="11" rx="2" />,
   chat: <path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4 3.5v-3.5a2 2 0 0 1-1.5-2z" />,
 }
 export type IconName = keyof typeof PATHS

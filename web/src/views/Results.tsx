@@ -19,7 +19,7 @@ export function Results() {
   const { shown: o } = useStore()
   if (!o) return null
   const turn = o.kind === 'turn' ? parseResults(o.text) : null
-  let title = TITLE[o.kind] ?? o.title
+  let title = (o.kind === 'reject' && o.title !== 'Rejected' ? o.title : TITLE[o.kind]) ?? o.title
   let lead = 'On your clipboard.'
   let text = NOTE[o.kind] ?? 'Paste it into the AI chat.'
   if (turn) {

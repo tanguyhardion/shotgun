@@ -11,6 +11,7 @@ through `Bridge.emit`. Without pywebview, the Tkinter window (shotgun_app_tk.py)
 """
 from __future__ import annotations
 
+import atexit
 import ctypes
 import hashlib
 import json
@@ -34,7 +35,7 @@ CONFIG = Path.home() / ".shotgun_app.json"
 OLD_CONFIG = Path.home() / ".sidecar_app.json"      # read until the first save
 MODES = ["Ask every turn", "Auto-run read-only turns", "Auto-run everything"]   # stored in the config
 BACK = ["copy", "paste", "send"]    # what happens to results in the chat: nothing, Ctrl+V, Ctrl+V then Enter
-CHANGE_KINDS = {"WRITE", "EDIT", "ATTACH"}      # everything else that isn't read-only runs code or deletes
+CHANGE_KINDS = {"WRITE", "EDIT", "ATTACH", "STOP"}  # everything else that isn't read-only runs code or deletes
 BG = {"dark": "#08090A", "light": "#FBFBFC"}    # window background before the page paints
 
 
@@ -207,6 +208,8 @@ def describe(ws: core.Workspace, a: core.Action) -> dict:
         mode = "fail"
     elif a.kind == "TODO":
         mode = "todo"
+    elif a.kind in ("ASK", "PLAN"):
+        mode = a.kind.lower()
     elif a.kind in ("PS", "PY"):
         mode = "code"
     elif head.startswith(("OVERWRITE", "EDIT")) and body.startswith("---"):
@@ -225,13 +228,23 @@ def describe(ws: core.Workspace, a: core.Action) -> dict:
         stats = f"+{len(body.rstrip(chr(10)).split(chr(10))) if body.strip() else 0}"
     elif mode == "code":
         stats = f"{len(a.body.strip().splitlines())} lines"
+        if core._truthy(a.attrs.get("background", "false")):
+            stats += ", background"
     elif mode == "todo":
         stats = a.label()[len("TODO"):].strip()
+    elif mode == "ask":
+        stats = "several answers" if core._truthy(a.attrs.get("multi", "false")) else ""
+    elif mode == "plan":
+        stats = f"{len(a.body.strip().splitlines())} lines"
     label = a.label()
     target = a.attrs.get("goal") or "task list" if a.kind == "TODO" else label[len(a.kind):].strip()
-    return {"kind": a.kind, "group": _group(a.kind), "target": target,
-            "label": label, "head": head, "body": body, "mode": mode, "stats": stats, "fails": fails,
-            "lang": "powershell" if a.kind == "PS" else "python" if a.kind == "PY" else ""}
+    d = {"kind": a.kind, "group": _group(a.kind), "target": target,
+         "label": label, "head": head, "body": body, "mode": mode, "stats": stats, "fails": fails,
+         "lang": "powershell" if a.kind == "PS" else "python" if a.kind == "PY" else ""}
+    if a.kind == "ASK":
+        d.update(question=a.attrs["question"], options=a.options,
+                 multi=core._truthy(a.attrs.get("multi", "false")))
+    return d
 
 
 # --------------------------------------------------------------------------- the bridge
@@ -253,6 +266,7 @@ class Api:
         self._hwnd = 0              # Shotgun's own window, set once it's shown
         self._return_to = 0         # the window a block was copied from (the AI chat), to go back to
         self._last_clip = None
+        self._procs = ""            # the background processes as last sent to the page
         self._ready = threading.Event()
         ws = self._cfg.get("workspace")
         if ws and Path(ws).is_dir():
@@ -355,10 +369,27 @@ class Api:
         return {"workspace": self._ws_info(), "mode": MODES.index(mode) if mode in MODES else 0,
                 "back": BACK.index(back) if back in BACK else 0,
                 "watch": self._cfg.get("watch", True), "theme": self._theme(),
-                "themePref": self._cfg.get("theme", "system"), "todo": self._todo()}
+                "themePref": self._cfg.get("theme", "system"), "todo": self._todo(), "procs": self._proc_list()}
 
     def _todo(self):
         return core.load_todo(self._ws) if self._ws else {"goal": "", "items": []}
+
+    def _proc_list(self):
+        return core.BACKGROUND.summary(self._ws) if self._ws else []
+
+    def _send_procs(self, force=False):
+        """The background processes, to the page, when they changed (one started, ended or was stopped)."""
+        procs = self._proc_list()
+        key = json.dumps([(p["id"], p["running"]) for p in procs])
+        if force or key != self._procs:
+            self._procs = key
+            self._emit("procs", procs)
+
+    def stop_process(self, pid: str):
+        """The user stops a background process from the sidebar. The AI sees it in its next @@OUTPUT."""
+        if self._ws and core.BACKGROUND.stop(self._ws, pid, "the user"):
+            self._status(f"Stopped {pid}. The AI sees it the next time it checks its output.", "ok")
+        self._send_procs(force=True)
 
     # ---- settings
     def set_mode(self, i: int):
@@ -395,6 +426,7 @@ class Api:
             return None
         self._save_cfg()
         self._emit("todo", self._todo())
+        self._send_procs(force=True)
         self._status("Workspace set. Next: copy the session and paste it into a new chat with your agent.", "ready")
         return self._ws_info()
 
@@ -451,7 +483,13 @@ class Api:
         self._emit("pending", {"actions": items, "turn": self._peek_turn()})
         mode = self._cfg.get("mode", MODES[0])
         read_only = all(a.kind in core.READ_ONLY for a in actions)
-        if mode == MODES[2] or (mode == MODES[1] and read_only):
+        if core.needs_user(actions):            # questions and plans always wait for the user
+            if any(a.kind == "PLAN" for a in actions):
+                self._status("The AI proposes a plan. Approve it with Ctrl+Enter, or ask for changes.", "ready")
+            else:
+                self._status("The AI asks you something. Answer, then send with Ctrl+Enter.", "ready")
+            self._attention()
+        elif mode == MODES[2] or (mode == MODES[1] and read_only):
             self.run()
         else:
             n = len(actions)
@@ -467,11 +505,21 @@ class Api:
             return None
 
     # ---- turns
-    def run(self):
+    def run(self, answers: dict | None = None):
+        """answers: {action index: text}, the user's answers to ASK and notes on a PLAN."""
+        answers = {int(k): str(v) for k, v in (answers or {}).items()}
         with self._lock:
             if not self._pending or self._busy or not self._need_ws():
                 return False
+            missing = [i + 1 for i, a in enumerate(self._pending)
+                       if a.kind == "ASK" and not answers.get(i, "").strip()]
+            if missing:
+                self._status(f"Answer question {', '.join(map(str, missing))} first.", "error")
+                return False
             actions, self._pending = self._pending, None
+            for i, a in enumerate(actions):
+                if a.kind in core.INTERACTIVE:
+                    a.answer = answers.get(i)
             self._busy = True
         turn = self._ws.next_turn()
         self._emit("running", {"turn": turn})
@@ -492,6 +540,7 @@ class Api:
             with self._lock:
                 self._busy = False
             self._emit("todo", self._todo())
+            self._send_procs()
             self._copy(text, f"Turn {turn}", "turn", ok=ok, turn=turn)
             self._status(("Done" if ok else "Done, with a failure") +
                          ": results are on the clipboard. Paste them into the AI chat.", "ok" if ok else "error")
@@ -503,8 +552,9 @@ class Api:
         with self._lock:
             if not self._pending or self._busy:
                 return
+            plan = any(a.kind == "PLAN" for a in self._pending)
             self._pending = None
-        self._copy(core.rejection_message(feedback or ""), "Rejected", "reject")
+        self._copy(core.rejection_message(feedback or "", plan), "Plan sent back" if plan else "Rejected", "reject")
         self._status("Rejected: the note for the AI is on the clipboard.", "ok")
         if self._return_to:
             self._hand_back()
@@ -616,8 +666,15 @@ class Api:
     def _watch(self):
         self._last_clip = _hash(self._clip.get() or "")   # don't act on whatever was copied before
         seq = self._clip.seq()
+        tick = 0
         while True:
             time.sleep(0.5)
+            tick += 1
+            if tick % 4 == 0 and self._ready.is_set():
+                try:
+                    self._send_procs()          # a background process may have ended
+                except Exception:
+                    pass
             try:
                 now = self._clip.seq()
                 if now != seq and self._cfg.get("watch", True) and self._ready.is_set():
@@ -712,6 +769,7 @@ def main():
             set_icon(api._hwnd)
     window.events.shown += shown
     threading.Thread(target=api._watch, daemon=True).start()
+    atexit.register(core.BACKGROUND.stop_all)      # background processes end with Shotgun
     # private mode: a persistent web cache kept showing the previous page after ui/ was rebuilt
     webview.start(gui="edgechromium", debug="--debug" in sys.argv, private_mode=True)
 

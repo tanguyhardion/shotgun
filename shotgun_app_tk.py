@@ -709,7 +709,7 @@ class App:
         self.reject_btn.configure(state="normal")
         mode = self.mode_var.get()
         read_only = all(a.kind in core.READ_ONLY for a in actions)
-        if mode == MODES[2] or (mode == MODES[1] and read_only):
+        if not core.needs_user(actions) and (mode == MODES[2] or (mode == MODES[1] and read_only)):
             self._run()
         else:
             self._status(f"{len(actions)} action(s) loaded. Review them, then Run (Ctrl+Enter) or Reject.", "ready")
@@ -732,6 +732,14 @@ class App:
     def _run(self):
         if not self.pending or self.busy or not self._need_ws():
             return
+        for a in self.pending:      # questions: asked now, one dialog each; Run approves a plan
+            if a.kind == "ASK" and a.answer is None:
+                opts = "\n".join(f"- {o}" for o in a.options)
+                ans = self._ask_text("The AI asks", a.attrs["question"] + (f"\n\nOptions:\n{opts}" if opts else ""),
+                                     "Answer")
+                if ans is None or not ans.strip():
+                    return
+                a.answer = ans
         actions, self.pending = self.pending, None
         self._set_busy(True)
         self.run_btn.configure(state="disabled")
@@ -776,8 +784,9 @@ class App:
                             "Reject")
         if fb is None:
             return
+        plan = any(a.kind == "PLAN" for a in self.pending)
         self._clear_pending()
-        self._copy(core.rejection_message(fb))
+        self._copy(core.rejection_message(fb, plan))
         self._status("Rejected: the note for the AI is on the clipboard.", "ok")
 
     def _undo(self):
@@ -848,6 +857,7 @@ def main():
     root = tk.Tk()
     App(root)
     root.mainloop()
+    core.BACKGROUND.stop_all()      # background processes end with Shotgun
 
 
 if __name__ == "__main__":

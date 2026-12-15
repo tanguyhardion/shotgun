@@ -37,6 +37,18 @@ class DescribeTest(unittest.TestCase):
         self.assertEqual(self.one("@@TODO\n[ ] a\n@@END")["target"], "task list")
         self.assertEqual(d["body"], "[x] a\n[ ] b")
 
+    def test_ask_plan_and_background(self):
+        d = self.one('@@ASK question="Which?" multi=true\n- a\n- b\n@@END')
+        self.assertEqual((d["mode"], d["group"], d["question"], d["options"], d["multi"]),
+                         ("ask", "read", "Which?", ["a", "b"], True))
+        d = self.one('@@PLAN title="T"\n1. x\n2. y\n@@END')
+        self.assertEqual((d["mode"], d["group"], d["target"], d["body"], d["stats"]),
+                         ("plan", "read", "T", "1. x\n2. y", "2 lines"))
+        d = self.one('@@PY background=true\nprint(1)\n@@END')
+        self.assertEqual((d["mode"], d["stats"]), ("code", "1 lines, background"))
+        self.assertEqual(self.one('@@STOP id="bg1"')["group"], "change")
+        self.assertEqual(self.one('@@OUTPUT id="bg1"')["group"], "read")
+
     def test_will_fail(self):
         d = self.one('@@EDIT path="missing.txt"\n@@OLD\na\n@@NEW\nb\n@@END')
         self.assertTrue(d["fails"])

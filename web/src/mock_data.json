@@ -97,5 +97,84 @@
    "lang": ""
   }
  ],
- "result": "### SHOTGUN RESULTS (turn 1: 3/3 actions ran, all ok)\n\n[1] READ  notes.md  -> ok\ntext (utf-8, CRLF); 9 lines; showing 1-9\n     1\t# Q3 notes\n     2\t\n     3\tRevenue grew 12%.\n     4\tChurn was flat.\n     5\tHiring: 3 engineers.\n     6\t\n     7\t## Risks\n     8\t- Supplier delays\n     9\t\n\n[2] LIST  .  (depth=2)  -> ok\n./\nbuild.py  (133 B)\nnotes.md  (103 B)\n\n[3] EDIT  build.py  -> ok\nOK, 1 replacement(s) in build.py\n--- a/build.py\n+++ b/build.py\n@@ -3,5 +3,5 @@\n def main():\n     data = json.load(open('data.json'))\n-    print(len(data))\n+    print(len(data), 'rows')\n \n if __name__ == '__main__':\n\n### END RESULTS: continue with the next @@ACTIONS block, or, if the task is done, reply to the user with a summary and no block."
+ "result": "### SHOTGUN RESULTS (turn 1: 3/3 actions ran, all ok)\n\n[1] READ  notes.md  -> ok\ntext (utf-8, CRLF); 9 lines; showing 1-9\n     1\t# Q3 notes\n     2\t\n     3\tRevenue grew 12%.\n     4\tChurn was flat.\n     5\tHiring: 3 engineers.\n     6\t\n     7\t## Risks\n     8\t- Supplier delays\n     9\t\n\n[2] LIST  .  (depth=2)  -> ok\n./\nbuild.py  (133 B)\nnotes.md  (103 B)\n\n[3] EDIT  build.py  -> ok\nOK, 1 replacement(s) in build.py\n--- a/build.py\n+++ b/build.py\n@@ -3,5 +3,5 @@\n def main():\n     data = json.load(open('data.json'))\n-    print(len(data))\n+    print(len(data), 'rows')\n \n if __name__ == '__main__':\n\n### END RESULTS: continue with the next @@ACTIONS block, or, if the task is done, reply to the user with a summary and no block.",
+ "ask": [
+  {
+   "kind": "ASK",
+   "group": "read",
+   "target": "Which file should the summary use as its template?",
+   "label": "ASK  Which file should the summary use as its template?",
+   "head": "QUESTION: Which file should the summary use as its template?",
+   "body": "report_2025.docx\nreport_2024.docx\nA blank document",
+   "mode": "ask",
+   "stats": "",
+   "fails": false,
+   "lang": "",
+   "question": "Which file should the summary use as its template?",
+   "options": [
+    "report_2025.docx",
+    "report_2024.docx",
+    "A blank document"
+   ],
+   "multi": false
+  },
+  {
+   "kind": "ASK",
+   "group": "read",
+   "target": "Which sections should the summary include?",
+   "label": "ASK  Which sections should the summary include?",
+   "head": "QUESTION (several answers allowed): Which sections should the summary include?",
+   "body": "Revenue by region\nChurn\nHiring\nRisks",
+   "mode": "ask",
+   "stats": "several answers",
+   "fails": false,
+   "lang": "",
+   "question": "Which sections should the summary include?",
+   "options": [
+    "Revenue by region",
+    "Churn",
+    "Hiring",
+    "Risks"
+   ],
+   "multi": true
+  },
+  {
+   "kind": "READ",
+   "group": "read",
+   "target": "notes.md",
+   "label": "READ  notes.md",
+   "head": "READ (read-only)",
+   "body": "path = notes.md",
+   "mode": "info",
+   "stats": "",
+   "fails": false,
+   "lang": ""
+  }
+ ],
+ "plan": [
+  {
+   "kind": "PLAN",
+   "group": "read",
+   "target": "Move the Q3 report to the new template",
+   "label": "PLAN  Move the Q3 report to the new template",
+   "head": "PLAN: Move the Q3 report to the new template",
+   "body": "## What changes\n1. Copy `report_2025.docx` to `report_q3.docx` and fill it from **notes.md**\n2. Rebuild the revenue chart with matplotlib and insert it on page 2\n3. Export `report_q3.docx` to PDF through Word\n## What stays\n- The original report and the sales workbook are not touched",
+   "mode": "plan",
+   "stats": "6 lines",
+   "fails": false,
+   "lang": ""
+  },
+  {
+   "kind": "TODO",
+   "group": "read",
+   "target": "Move the Q3 report to the new template",
+   "label": "TODO  0/3 done",
+   "head": "TASK LIST: Move the Q3 report to the new template",
+   "body": "[ ] Fill report_q3.docx from notes.md\n[ ] Rebuild the revenue chart\n[ ] Export to PDF",
+   "mode": "todo",
+   "stats": "0/3 done",
+   "fails": false,
+   "lang": ""
+  }
+ ]
 }

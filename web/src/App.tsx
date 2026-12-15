@@ -17,9 +17,16 @@ function onKey(e: KeyboardEvent) {
     void cmd.run()
     return
   }
-  // arrows belong to whatever control or menu holds the focus
-  const inControl = (e.target as HTMLElement).closest?.('[role=radiogroup], [role=menu], [role=slider]')
+  // arrows belong to whatever control or menu holds the focus, and keys to a text box
+  const inControl = (e.target as HTMLElement).closest?.('[role=radiogroup], [role=menu], [role=slider], textarea, input')
   if (e.defaultPrevented || s.view !== 'review' || !s.pending || e.ctrlKey || e.altKey || inControl) return
+  // 1-8 pick a question's options
+  const a = s.pending.actions[s.sel]
+  if (a?.kind === 'ASK' && !s.running && /^[1-8]$/.test(e.key) && a.options?.[+e.key - 1] !== undefined) {
+    e.preventDefault()
+    cmd.pick(s.sel, a.options[+e.key - 1])
+    return
+  }
   const to = e.key === 'ArrowDown' || e.key === 'j' ? s.sel + 1
     : e.key === 'ArrowUp' || e.key === 'k' ? s.sel - 1
     : e.key === 'Home' ? 0
