@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from shotgun import app, core
-from shotgun.app import config, delivery
+from shotgun.app import chat, config, delivery
 from shotgun.app.clipboard import digest
 
 
@@ -184,6 +184,29 @@ class ChatWindowTest(unittest.TestCase):
         self.api._hand_back()
         self.assertEqual(len(js), n + 1)
         self.assertIn('"copy")', js[-1])
+
+    def test_session_for_a_new_chats_first_message(self):
+        root = Path(self.tmp.name) / "ws"
+        root.mkdir()
+        self.api._ws, self.api._settings = core.Workspace(root), core.Settings()
+        self.api._status = mock.MagicMock()
+        self.assertEqual(self.api._chat_session(), "")             # no chat window
+        self.api.open_chat("https://chat.example.com")
+        self.api._cfg["back"] = "paste"
+        self.assertEqual(self.api._chat_session(), "")             # only in Send mode
+        self.api.set_back(2)
+        self.assertIn("window.__shotgun.auto = true", self.api._chat.js[-1])
+        self.api._chat.url = "https://login.example.org/"
+        self.assertEqual(self.api._chat_session(), "")             # not the chat site
+        self.api._chat.url = "https://chat.example.com/c/new"
+        with mock.patch("shotgun.core.session.detect_environment", return_value="Windows"):
+            text = chat.ChatBridge(self.api).session()
+        self.assertTrue(text.startswith(core.MARKER + " SESSION"))
+        self.assertIn(str(root), text)
+        self.api._clip.set.assert_not_called()                     # straight into the chat, not the clipboard
+        self.assertEqual(self.api._ws._state().get("chat_start"), self.api._ws._state().get("turn", 0))
+        self.api.set_back(0)
+        self.assertIn("window.__shotgun.auto = false", self.api._chat.js[-1])
 
     def test_copy_picture_stays_in_the_workspace(self):
         root = Path(self.tmp.name)

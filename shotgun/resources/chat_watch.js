@@ -4,6 +4,10 @@
 // Shotgun's results into the message box (window.__shotgun.reply, called from Python), after any
 // pictures the AI asked to see (window.__shotgun.picture).
 //
+// With Send as the Results setting (window.__shotgun.auto, set from Python), the first message the
+// user sends in a new chat gets Shotgun's session message put in front of it (window.pywebview.api.session),
+// so there's nothing to copy: the user just writes the task.
+//
 // Only blocks from answers that finish while it watches: a block counts once the page is "armed" (the
 // user sent a message, or a block was seen streaming in), it is the last block on the page, it ends
 // with @@DONE, its text has been still for a moment and the site no longer shows a Stop button. Blocks
@@ -21,6 +25,8 @@
            'button[aria-label="Stop generating"]', 'button[aria-label="Stop streaming"]',
            'button[aria-label="Stop response"]'],
     user: ['.user-turn', '[data-message-author-role="user"]', '[data-testid="user-message"]', 'user-query'],
+    ai: ['.agent-turn', '[data-message-author-role="assistant"]', '.font-claude-response', 'model-response',
+         '[data-is-streaming]'],
   }
   const STOP_WORDS = /\b(stop|arr[eê]ter|abbrechen|detener|interrompi)/i
   const SEND_WORDS = /\b(send|submit|envoyer|senden|enviar|invia)/i
@@ -28,6 +34,9 @@
   const S = window.__shotgun = {
     seen: new Set(), armedAt: 0, href: location.href,
     last: null,         // {el, text, changed}: the last block on the page as seen at the previous poll
+    auto: false,        // put the session message in front of a new chat's first message
+    starting: false,    // doing that right now
+    started: false,     // done for this chat
     reply, picture,
   }
 
@@ -102,13 +111,47 @@
   // ---- arming: a message was sent from this page
   const arm = () => { S.armedAt = Date.now() }
   addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && e.target instanceof Element && editable(e.target)) arm()
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !(e.target instanceof Element) || !editable(e.target)) return
+    if (start(e, e.target)) return
+    arm()
   }, true)
   addEventListener('click', (e) => {
     const b = e.target instanceof Element && e.target.closest('button')
-    if (b && (b.type === 'submit' || SEND_WORDS.test(words(b)) || first(KNOWN.send) === b)) arm()
+    if (!(b && (b.type === 'submit' || SEND_WORDS.test(words(b)) || first(KNOWN.send) === b))) return
+    if (start(e, box())) return
+    arm()
   }, true)
   addEventListener('submit', arm, true)
+
+  // ---- a new chat's first message: the session message goes in front of it
+  /** No message in this chat yet: not started from here, none by the known sites' selectors, no @@ACTIONS block. */
+  const fresh = () => !S.started && !document.querySelector(KNOWN.user.concat(KNOWN.ai).join(', ')) &&
+    ![...document.querySelectorAll('pre, code')].some((el) => (el.textContent || '').trimStart().startsWith('@@ACTIONS'))
+  const typed = (el) => (el.tagName === 'TEXTAREA' ? el.value : el.innerText || '').replace(/\u00a0/g, ' ')
+
+  /** The user sends (a real Enter or click, not ours): if Send mode is on and this is a new chat,
+   * hold the message, ask Shotgun for the session message, put it in front, then send. True if held. */
+  function start(e, el) {
+    if (!S.auto || !e.isTrusted || !el) return false
+    if (S.starting) { e.preventDefault(); e.stopImmediatePropagation(); return true }
+    const text = typed(el)
+    if (!text.trim() || text.trimStart().startsWith('### SHOTGUN') || !fresh()) return false
+    const api = window.pywebview && window.pywebview.api
+    if (!api || !api.session) return false
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    S.starting = true
+    const go = (session) => {
+      if (session) {
+        insert(el, session.replace(/\s+$/, '') + '\n\n' + text.replace(/^\s+/, ''), true)
+        S.started = true
+      }
+      S.starting = false
+      submit(el)
+    }
+    Promise.resolve(api.session()).then(go, () => go(''))
+    return true
+  }
 
   // ---- the watch
   function tick() {
@@ -117,6 +160,7 @@
       const was = new URL(S.href).pathname     // getting its address after its first message (/ -> /c/id)
       const fresh = /^\/?$|\/new\/?$/.test(was) || location.pathname.startsWith(was.replace(/\/?$/, '/'))
       if (!fresh || now - S.armedAt > ARM_KEEP) S.armedAt = 0
+      if (!fresh) S.started = false
       S.href = location.href
       S.last = null
     }
@@ -143,15 +187,16 @@
   setInterval(() => { try { tick() } catch (e) { /* the page changed under us: next poll */ } }, POLL)
 
   // ---- results back into the chat
-  function insert(el, text) {
+  /** Text into the message box, after what's there, or in its place with `replace`. */
+  function insert(el, text, replace) {
     el.focus()
     if (el.tagName === 'TEXTAREA') {
       const at = el.value.length
-      el.setSelectionRange(at, at)
+      el.setSelectionRange(replace ? 0 : at, at)
     } else {
       const sel = getSelection(), r = document.createRange()
       r.selectNodeContents(el)
-      r.collapse(false)
+      if (!replace) r.collapse(false)
       sel.removeAllRanges()
       sel.addRange(r)
     }
@@ -164,7 +209,7 @@
     if (document.execCommand('insertText', false, text)) return true
     if (el.tagName === 'TEXTAREA') {           // React keeps its own copy of the value: go through the setter
       const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
-      set.call(el, el.value + text)
+      set.call(el, (replace ? '' : el.value) + text)
       el.dispatchEvent(new Event('input', { bubbles: true }))
       return true
     }
@@ -200,8 +245,13 @@
     if (mode === 'copy') { el.focus(); return 'focused' }
     if (!insert(el, text)) return 'nobox'
     if (mode !== 'send') return 'pasted'
-    // let the site see the text and enable its Send button; pictures may still be uploading, so wait
-    // for it (up to 30 s) before falling back to Enter
+    submit(el)
+    return 'sent'
+  }
+
+  /** Send what's in the message box. Let the site see the text and enable its Send button; pictures
+   * may still be uploading, so wait for it (up to 30 s) before falling back to Enter. */
+  function submit(el) {
     let tries = 0
     const send = () => {
       const b = sendButton(el)
@@ -211,6 +261,5 @@
       el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }))
     }
     setTimeout(send, 400)
-    return 'sent'
   }
 })()

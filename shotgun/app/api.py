@@ -88,13 +88,16 @@ class Api(ChatWindow, Delivery, ContextCopies):
         root = self._ws.root
         return {"path": str(root), "name": root.name or str(root), "parent": str(root.parent)}
 
-    def _copy(self, text: str, title: str, kind: str = "note", ok: bool = True, turn=None, pictures=None):
-        """Put Shotgun output on the clipboard and show it in the results view."""
-        self._clip.set(text)
-        self._last_clip = digest(text)
-        self._out = text
-        if kind != "turn":
-            self._pictures = []
+    def _copy(self, text: str, title: str, kind: str = "note", ok: bool = True, turn=None, pictures=None,
+              clip: bool = True):
+        """Put Shotgun output on the clipboard (unless `clip` is false: it went into the chat window
+        already) and show it in the results view."""
+        if clip:
+            self._clip.set(text)
+            self._last_clip = digest(text)
+            self._out = text
+            if kind != "turn":
+                self._pictures = []
         self._emit("output", {"title": title, "kind": kind, "ok": ok, "turn": turn, "text": text,
                               "time": time.strftime("%H:%M"), "pictures": pictures or []})
 
@@ -152,6 +155,7 @@ class Api(ChatWindow, Delivery, ContextCopies):
     def set_back(self, i: int):
         self._cfg["back"] = BACK[max(0, min(int(i), 2))]
         self._save_cfg()
+        self._chat_auto()
 
     def set_watch(self, on: bool):
         self._cfg["watch"] = bool(on)

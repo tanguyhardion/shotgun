@@ -9,8 +9,9 @@ import time
 import urllib.parse
 from typing import TYPE_CHECKING
 
+from .. import core
 from .clipboard import digest
-from .config import BACK, BG, CHAT_JS, MIME
+from .config import BACK, BG, CHAT_JS, MIME, TEMPLATE
 from .window import set_icon, titlebar, window_geometry
 
 if TYPE_CHECKING:
@@ -18,14 +19,18 @@ if TYPE_CHECKING:
 
 
 class ChatBridge:
-    """All the chat window's page can call (window.pywebview.api.* there): offer a block. It goes
-    through the same review as a copied one; the page can't run anything itself."""
+    """All the chat window's page can call (window.pywebview.api.* there): offer a block, which goes
+    through the same review as a copied one, and get the session message for a new chat's first
+    message. The page can't run anything itself."""
 
     def __init__(self, api: "Api"):
         self._api = api
 
     def offer(self, text: str):
         self._api._from_chat(text)
+
+    def session(self) -> str:
+        return self._api._chat_session()
 
 
 class ChatWindow:
@@ -75,6 +80,7 @@ class ChatWindow:
                 win.run_js(CHAT_JS.read_text("utf-8"))
             except Exception:
                 pass
+            self._chat_auto()
 
         def closed():
             self._chat, self._chat_hwnd, self._via_chat = None, 0, False
@@ -100,19 +106,51 @@ class ChatWindow:
                 return False
         return True
 
-    def _from_chat(self, text: str, check: bool = True):
-        """A block from the chat window. `check`: only from the chat site's own pages (not from a sign-in
-        page or anything else the window was sent to)."""
-        win = self._chat
-        if win is None or not text or not text.strip():
-            return
-        if check:
+    def _on_chat_site(self) -> bool:
+        """The chat window shows the chat site's own pages (not a sign-in page or anything else)."""
+        try:
+            here = urllib.parse.urlsplit(self._chat.get_current_url() or "").hostname
+        except Exception:
+            return False
+        return here == urllib.parse.urlsplit(self._cfg.get("chat_url", "")).hostname
+
+    def _chat_auto(self):
+        """Tell the chat page whether to put the session message in front of a new chat's first
+        message: with Send as the Results setting, the loop needs no copying at all."""
+        if self._chat is not None:
+            on = json.dumps(self._cfg.get("back") == "send")
             try:
-                here = urllib.parse.urlsplit(win.get_current_url() or "").hostname
+                self._chat.run_js(f"window.__shotgun && (window.__shotgun.auto = {on})")
             except Exception:
-                here = None
-            if here != urllib.parse.urlsplit(self._cfg.get("chat_url", "")).hostname:
-                return
+                pass
+
+    def _chat_session(self) -> str:
+        """The session message, for the first message of a new chat in the chat window (Send mode).
+        Empty when it doesn't apply: the page then sends the message as it is."""
+        if (self._chat is None or self._cfg.get("back") != "send" or not self._ws
+                or not self._on_chat_site()):
+            return ""
+        try:
+            _, version = core.build_instructions(TEMPLATE)
+            text = core.build_session_header(self._ws, version, self._settings)
+        except Exception:
+            return ""
+        self._ws.mark_chat_start()
+        self._copy(text, "Session", "prompt", clip=False)
+        if self._cfg.get("agent_version") != version:
+            self._status("Session sent with your first message, but your agent's instructions are out of date "
+                         "(Shotgun's prompt or skills changed): copy the agent instructions again and update the "
+                         "agent.", "error")
+        else:
+            self._status("New chat: the session message went in front of your first message.", "ok")
+        return text
+
+    def _from_chat(self, text: str, check: bool = True):
+        """A block from the chat window. `check`: only from the chat site's own pages."""
+        if self._chat is None or not text or not text.strip():
+            return
+        if check and not self._on_chat_site():
+            return
         if self._busy or self._repeat(text):
             return
         self._last_clip = digest(text)

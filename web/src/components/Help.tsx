@@ -47,6 +47,8 @@ export function Help() {
               first time and sign in once. From then on, Shotgun picks up the AI's block as soon as its answer finishes, with
               no copying, and puts the results in the chat's message box as <b>After a run</b> says. Blocks already in the chat
               are never picked up: copy one by hand to run it again.</p>
+            <p>With <b>Send</b> (After a run), you don't need <b>Copy session</b> either: start a new chat in that window and
+              just write your task. Shotgun puts the session message in front of your first message and sends both.</p>
 
             <h3>After a run (sidebar)</h3>
             <p><b>Copy</b> puts the results on the clipboard and switches back to the chat. <b>Paste</b> also pastes them into the
