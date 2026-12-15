@@ -1,5 +1,5 @@
 // Fake api for working on the design in a browser: open index.html?mock
-// (add &pending, &pending=ask, &pending=plan, &results, &pictures, &procs, &nows, &theme=dark). mock_data.json holds real core output.
+// (add &pending, &pending=ask, &pending=plan, &results, &pictures, &procs, &stale, &nows, &theme=dark). mock_data.json holds real core output.
 import data from './mock_data.json'
 import { receive, type Action, type Api, type Theme } from '@/state/store'
 
@@ -29,7 +29,7 @@ export const api: Api = {
       { text: 'Export the report to PDF through Word', state: 'todo' as const },
     ] }
     return { workspace: params.has('nows') ? null : ws, mode: 0, back: 0, watch: true, todo, procs: params.has('procs') ? procs : [],
-             theme: (params.get('theme') || 'light') as Theme, chat: { url: '', open: false } }
+             theme: (params.get('theme') || 'light') as Theme, chat: { url: '', open: false }, stale: params.has('stale') }
   },
   async set_mode() {},
   async set_back() {},
@@ -57,7 +57,7 @@ export const api: Api = {
   },
   async reject(fb) { note('Rejected', 'reject', "### SHOTGUN RESULTS (nothing ran)\n\nThe user REJECTED this action block.\nUser's feedback: " + fb) },
   async undo() { note('Undid turn 7', 'undo', '### SHOTGUN NOTE: the user undid turn 7.') },
-  async copy_instructions() { note('Agent instructions v1a2b3c', 'instructions', '### SHOTGUN INSTRUCTIONS (v1a2b3c)') },
+  async copy_instructions() { emit('stale', false); note('Agent instructions v1a2b3c', 'instructions', '### SHOTGUN INSTRUCTIONS (v1a2b3c)') },
   async copy_session() { note('Session', 'prompt', '### SHOTGUN SESSION') },
   async copy_handoff() { note('Continue in new chat', 'handoff', '### SHOTGUN SESSION') },
   async copy_map() { note('Workspace map', 'context', '### SHOTGUN CONTEXT: workspace map') },

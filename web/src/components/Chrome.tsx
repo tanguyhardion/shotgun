@@ -1,5 +1,5 @@
 // The frame around the views: top bar, sidebar, status bar.
-import { GlassButton, GlassTabs } from '@/components/liquid-glass'
+import { GlassBadge, GlassButton, GlassTabs } from '@/components/liquid-glass'
 import { Switch } from '@/components/liquid-glass/controls/Switch'
 import {
   GlassDropdownMenu, GlassDropdownMenuContent, GlassDropdownMenuItem, GlassDropdownMenuTrigger,
@@ -63,7 +63,9 @@ export function TopBar() {
 
       <div className="topbar-end">
         <span className="watch" title="Pick up @@ACTIONS blocks from the clipboard">
-          <Switch size="sm" label="Watch clipboard" labelSide="left" checked={s.watch} onChange={cmd.setWatch} color="#1f9d63" />
+          {/* the switch draws on a canvas, so it takes a literal color, not var(--fill) */}
+          <Switch key={s.theme} size="sm" label="Watch clipboard" labelSide="left" checked={s.watch} onChange={cmd.setWatch}
+            color={s.theme === 'dark' ? '#5566c4' : '#232c5c'} />
         </span>
         <button type="button" className="help-btn" aria-label="Help" title="How Shotgun works" onClick={() => cmd.setHelp(true)}>
           <Icon name="help" />
@@ -93,8 +95,12 @@ export function Sidebar() {
           <button disabled={off} onClick={cmd.handoff} title="When this chat's context is full: a session message for a new chat that carries on the task (goal, task list, files changed, the turns so far)">
             <Icon name="next" />Continue in new chat
           </button>
-          <button onClick={cmd.instructions} title="Paste them into your AI agent's instructions once, and again when Shotgun says they're out of date">
-            <Icon name="chat" />Copy agent instructions
+          <button className="relative" onClick={cmd.instructions}
+            title={s.stale ? "Your agent's instructions are out of date: copy them again and update the agent"
+                           : "Paste them into your AI agent's instructions once, and again when Shotgun says they're out of date"}>
+            {/* shorter beside the badge: the sidebar has no room for both */}
+            <Icon name="chat" />{s.stale ? 'Instructions' : 'Copy agent instructions'}
+            {s.stale && <GlassBadge key={s.theme} className="absolute top-[5px] right-0 w-14! bg-(--fill)! text-white">Update</GlassBadge>}
           </button>
           <button disabled={off} onClick={() => void cmd.share()}><Icon name="files" />Share files…</button>
           <button disabled={off} onClick={cmd.map}><Icon name="map" />Copy workspace map</button>

@@ -129,7 +129,8 @@ class Api(ChatWindow, Delivery, ContextCopies):
                 "back": BACK.index(back) if back in BACK else 0,
                 "watch": self._cfg.get("watch", True), "theme": self._theme(),
                 "themePref": self._cfg.get("theme", "system"), "todo": self._todo(), "procs": self._proc_list(),
-                "chat": self._chat_info()}
+                "chat": self._chat_info(),
+                "stale": self._instructions_stale()}
 
     def _todo(self):
         return core.load_todo(self._ws) if self._ws else {"goal": "", "items": []}

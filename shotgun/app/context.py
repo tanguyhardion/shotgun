@@ -13,11 +13,17 @@ from .config import TEMPLATE
 class ContextCopies:
     """Api mixin: the Copy buttons."""
 
+    def _instructions_stale(self) -> bool:
+        """Whether the instructions the user saved in their agent have changed since (never copied: no)."""
+        saved = self._cfg.get("agent_version")
+        return bool(saved) and saved != core.build_instructions(TEMPLATE)[1]
+
     def copy_instructions(self):
         """The fixed part, to save once as the web AI's agent/project instructions."""
         text, version = core.build_instructions(TEMPLATE)
         self._cfg["agent_version"] = version
         self._save_cfg()
+        self._emit("stale", False)
         self._copy(text, f"Agent instructions {version}", "instructions")
         self._status("Agent instructions copied. Paste them into your AI agent's instructions and save it.", "ok")
         return version

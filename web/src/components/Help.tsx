@@ -30,7 +30,7 @@ export function Help() {
             <ol>
               <li><b>Pick a folder</b> (the workspace chip at the top). The AI's file actions can't leave it.</li>
               <li><b>Once:</b> click <b>Copy agent instructions</b> and paste them into a saved agent, project or gem in your AI,
-                so every chat with it knows the protocol. Copy them again when Shotgun says they're out of date.</li>
+                so every chat with it knows the protocol. Copy them again when an <b>Update</b> badge appears on that button: they're out of date.</li>
               <li><b>Each chat:</b> click <b>Copy session</b>, paste it into a new chat with that agent, and write your task after it.</li>
             </ol>
 

@@ -135,6 +135,15 @@ class ChatWindowTest(unittest.TestCase):
         self.api._load_block.assert_called_once_with(block)
         self.assertTrue(self.api._via_chat)
 
+    def test_instructions_stale(self):
+        stale = self.api._instructions_stale
+        self.assertFalse(stale())                              # never copied: nothing to update
+        self.api._cfg["agent_version"] = "v000000"
+        self.assertTrue(stale())
+        self.api._copy = self.api._status = mock.MagicMock()
+        self.api.copy_instructions()
+        self.assertFalse(stale())
+
     def test_repeat(self):
         block = "@@ACTIONS\n@@LIST\n@@DONE"
         self.api._block = (digest(block), 0.0)
