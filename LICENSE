@@ -1,0 +1,19 @@
+Copyright (c) 2026 Tanguy Hardion. All rights reserved.
+
+This software and its source code are proprietary. No part of it may be used,
+copied, modified, merged, published, distributed, sublicensed or sold, in whole
+or in part, without the prior written permission of the copyright holder.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Third-party components keep their own licenses and are not covered by the above:
+- web/src/components/liquid-glass/ (and the matching code in ui/): Liquid Glass UI,
+  https://liquidglass.onemorethink.dev, MIT License.
+- skills/, downloaded by get_skills.ps1: Anthropic's document skills,
+  Apache License 2.0 (see the LICENSE files in each skill folder).
+- The npm packages in web/package.json, bundled into ui/: each under its own license.

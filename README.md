@@ -98,3 +98,6 @@ When an output is too long for the chat, the results keep its start and end, and
 - `get_skills.ps1`, `requirements-optional.txt`: optional setup
 
 Run the tests: `python -m unittest test_core test_app -v`
+
+## License
+Proprietary: all rights reserved. See [LICENSE](LICENSE), which also lists the third-party components and their licenses.
