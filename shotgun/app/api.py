@@ -42,6 +42,7 @@ class Api(ChatWindow, Delivery, ContextCopies):
         self._return_to = 0         # the window a block was copied from (the AI chat), to go back to
         self._composer = Composer()  # that chat's message box, to paste into
         self._block = (None, 0.0)   # the last block loaded, and when its answer went back
+        self._block_offered = False # that block came from the chat window's watch (a message of its own)
         self._webview = None        # the pywebview module, set by main()
         self._chat = None           # the chat window (open_chat), while it's open
         self._chat_hwnd = 0
@@ -236,12 +237,16 @@ class Api(ChatWindow, Delivery, ContextCopies):
             self._via_chat = False
             self._load_block(text)
 
-    def _repeat(self, text: str) -> bool:
+    def _repeat(self, text: str, offered: bool = False) -> bool:
         """The block that's pending or running, or whose answer just went back, once more: the chat
-        window offered it and it was also copied, or the chat's copy button was pressed again."""
+        window offered it and it was also copied, or the chat's copy button was pressed again.
+        `offered`: the chat window's watch offers it, and it offers each AI message once, so after a
+        block it offered too, the same block again is a new message (the AI checking a background
+        process with the same @@OUTPUT, say), not a repeat."""
         block, handed = self._block
+        recent = time.monotonic() - handed < 30 and not (offered and self._block_offered)
         return (digest(text.strip()) == block
-                and (self._pending is not None or self._busy or time.monotonic() - handed < 30))
+                and (self._pending is not None or self._busy or recent))
 
     def _load_block(self, text: str):
         if not self._need_ws():
@@ -260,6 +265,7 @@ class Api(ChatWindow, Delivery, ContextCopies):
         with self._lock:
             self._pending = actions
         self._block = (digest(text.strip()), 0.0)
+        self._block_offered = False
         items = [describe(self._ws, a) for a in actions]
         self._emit("pending", {"actions": items, "turn": self._peek_turn()})
         mode = self._cfg.get("mode", MODES[0])

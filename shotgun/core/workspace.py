@@ -95,3 +95,9 @@ class Workspace:
     def add_history(self, entry: dict):
         h = [t for t in self.history() if t.get("turn") != entry["turn"]] + [entry]
         (self.meta / "history.json").write_text(json.dumps(h[-HISTORY_KEEP:]), "utf-8")
+
+    def drop_history(self, turn: int):
+        """An undone turn leaves the history, so the hand-off doesn't report it."""
+        h = self.history()
+        if any(t.get("turn") == turn for t in h):
+            (self.meta / "history.json").write_text(json.dumps([t for t in h if t.get("turn") != turn]), "utf-8")

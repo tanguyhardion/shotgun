@@ -154,12 +154,13 @@ class ChatWindow:
             return
         if check and not self._on_chat_site():
             return
-        if self._busy or self._repeat(text):
+        if self._busy or self._repeat(text, offered=check):
             return
         self._last_clip = digest(text)
         self._return_to = 0
         self._via_chat = True
         self._load_block(text)
+        self._block_offered = check
 
     def _chat_reply(self) -> bool:
         """Shotgun's answer, into the chat window's message box (pasted, or pasted and sent, as the

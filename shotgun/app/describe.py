@@ -10,6 +10,10 @@ def _group(kind: str) -> str:
     return "read" if kind in core.READ_ONLY else "change" if kind in CHANGE_KINDS else "risky"
 
 
+def _lines(n: int) -> str:
+    return f"{n} line" + ("" if n == 1 else "s")
+
+
 def describe(ws: core.Workspace, a: core.Action) -> dict:
     """One action as the page shows it: list row plus the full preview."""
     text = core.preview(ws, a) or ""
@@ -38,7 +42,7 @@ def describe(ws: core.Workspace, a: core.Action) -> dict:
     elif mode == "create":
         stats = f"+{len(body.rstrip(chr(10)).split(chr(10))) if body.strip() else 0}"
     elif mode == "code":
-        stats = f"{len(a.body.strip().splitlines())} lines"
+        stats = _lines(len(a.body.strip().splitlines()))
         if core.truthy(a.attrs.get("background", "false")):
             stats += ", background"
     elif mode == "todo":
@@ -46,7 +50,7 @@ def describe(ws: core.Workspace, a: core.Action) -> dict:
     elif mode == "ask":
         stats = "several answers" if core.truthy(a.attrs.get("multi", "false")) else ""
     elif mode == "plan":
-        stats = f"{len(a.body.strip().splitlines())} lines"
+        stats = _lines(len(a.body.strip().splitlines()))
     label = a.label()
     target = a.attrs.get("goal") or "task list" if a.kind == "TODO" else label[len(a.kind):].strip()
     d = {"kind": a.kind, "group": _group(a.kind), "target": target,

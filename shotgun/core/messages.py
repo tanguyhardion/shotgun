@@ -88,5 +88,5 @@ def rejection_message(feedback: str, plan: bool = False) -> str:
 
 def undo_message(turn, restored, removed) -> str:
     return (f"{MARKER} NOTE: the user undid turn {turn}. Restored: {', '.join(restored) or 'nothing'}. "
-            f"Removed (created in that turn): {', '.join(removed) or 'nothing'}. "
+            f"Removed (created in that turn): {', '.join(removed) or 'nothing'}. Other files were left as they are. "
             "Re-read any file before editing it.")

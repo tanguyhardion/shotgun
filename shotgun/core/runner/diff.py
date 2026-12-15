@@ -23,7 +23,7 @@ class DiffActions:
             note = "(git isn't installed, so this shows Shotgun's backups instead)\n"
         else:
             note = ""
-        return True, note + self._backup_diff(base, since)
+        return True, note + self._backup_diff(base, since, rec)
 
     def _git_diff(self, base: Path):
         """Uncommitted changes against the last commit, plus new files git doesn't track yet."""
@@ -53,8 +53,9 @@ class DiffActions:
         what = "since the last commit" if ref == "HEAD" else "(no commits yet)"
         return True, self._diff_report(f"uncommitted changes in {rel} {what} (git)", items)
 
-    def _backup_diff(self, base: Path, since) -> str:
-        """Changes since the start of this chat (or turn `since`), from Shotgun's undo backups."""
+    def _backup_diff(self, base: Path, since, current=None) -> str:
+        """Changes since the start of this chat (or turn `since`), from Shotgun's undo backups, this
+        turn's (`current`, not saved yet) included."""
         if since in (None, "", "chat"):
             first = self.ws._state().get("chat_start", 0) + 1
             when = "this chat"
@@ -69,17 +70,27 @@ class DiffActions:
         baseline: dict[str, Path | None] = {}       # rel -> the file as it was, or None if it didn't exist
         gone: list[str] = []                         # folders (or files) that didn't exist then
         notes, oldest = [], None
-        for d in dirs:
-            try:
-                r = TurnRecord.load(self.ws, d)
-            except (OSError, ValueError, KeyError):
-                continue
+
+        def records():
+            for d in dirs:
+                try:
+                    yield TurnRecord.load(self.ws, d)
+                except (OSError, ValueError, KeyError):
+                    continue
+            if current is not None and current.has_changes():
+                yield current
+
+        for r in records():
             if r.turn < first:
                 continue
             oldest = r.turn if oldest is None else oldest
             if r.prescan is not None and not r.full_snapshot:
                 notes.append(f"turn {r.turn} ran a script in a workspace too big to back up: its changes aren't shown")
-            for rel, bak in r.saved.items():
+            saved = dict(r.saved)
+            if r is current and r.prescan is not None and r.full_snapshot:
+                # files this turn's scripts created so far (persist records them at the end of the turn)
+                saved.update({rel: None for rel in self.ws.scan() if rel not in r.prescan and rel not in saved})
+            for rel, bak in saved.items():
                 if bak is None:
                     if rel not in baseline and not any(rel == g or rel.startswith(g + "/") for g in gone):
                         gone.append(rel)

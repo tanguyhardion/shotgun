@@ -1,6 +1,7 @@
 """Backups of what each turn changes (.shotgun/snapshots/turnNNNN), and undo."""
 from __future__ import annotations
 
+import filecmp
 import json
 import shutil
 from pathlib import Path
@@ -18,9 +19,13 @@ class TurnRecord:
         self.saved: dict[str, str | None] = {}     # rel -> backup path, or None if it didn't exist
         self.prescan: dict | None = None
         self.full_snapshot = False
+        self.explicit: set[str] = set()      # saved by a file action, not just by the script snapshot
+        self.settled = False                  # the script snapshot was cut down to what the turn changed
 
-    def save(self, full: Path):
+    def save(self, full: Path, _snapshot=False):
         rel = self.ws.rel(full)
+        if not _snapshot:
+            self.explicit.add(rel)
         if rel in self.saved:
             return
         if full.exists():
@@ -44,20 +49,36 @@ class TurnRecord:
             return (f"note: workspace is {total / 1e6:.0f} MB, over the {limit_mb} MB snapshot limit; "
                     "changes made by scripts in this turn can't be undone")
         for rel in self.prescan:
-            self.save(self.ws.root / rel)
+            self.save(self.ws.root / rel, _snapshot=True)
         self.full_snapshot = True
         return ""
 
     def has_changes(self) -> bool:
         return bool(self.saved) or self.prescan is not None
 
+    def settle(self):
+        """End of the turn: keep only the backups of files that changed, and record the files the
+        turn's scripts created, so undo touches nothing else (not even files changed after the turn)."""
+        if self.settled or self.prescan is None or not self.full_snapshot:
+            return
+        post = self.ws.scan()
+        for rel, stat in self.prescan.items():
+            if rel not in self.explicit and post.get(rel) == stat and self.saved.get(rel):
+                Path(self.saved.pop(rel)).unlink(missing_ok=True)
+        for rel in post:
+            if rel not in self.prescan and rel not in self.saved:
+                self.saved[rel] = None
+        self.settled = True
+
     def persist(self):
         if not self.has_changes():
             return
+        self.settle()
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "record.json").write_text(json.dumps(
             {"turn": self.turn, "saved": self.saved, "prescan": list(self.prescan or []),
-             "had_prescan": self.prescan is not None, "full_snapshot": self.full_snapshot}), "utf-8")
+             "had_prescan": self.prescan is not None, "full_snapshot": self.full_snapshot,
+             "settled": self.settled}), "utf-8")
 
     @staticmethod
     def load(ws: Workspace, d: Path) -> "TurnRecord":
@@ -67,19 +88,27 @@ class TurnRecord:
         r.saved = {rel: str(d / "files" / rel) if bak else None for rel, bak in data["saved"].items()}
         r.prescan = {k: None for k in data["prescan"]} if data["had_prescan"] else None
         r.full_snapshot = data["full_snapshot"]
+        r.settled = data.get("settled", False)
         return r
 
     def undo(self):
+        """Put back what the turn changed. Whatever undo replaces or removes goes to the trash
+        (.shotgun/trash/undo-turnNNNN), so edits made after the turn are never lost."""
         trash = self.ws.meta / "trash" / f"undo-turn{self.turn:04d}"
         restored, removed = [], []
 
-        def to_trash(full: Path, rel: str):
+        def to_trash(full: Path, rel: str, created=True):
             dest = trash / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
+            if dest.is_dir():
+                shutil.rmtree(dest)
+            elif dest.exists():
+                dest.unlink()
             shutil.move(str(full), str(dest))
-            removed.append(rel)
+            if created:
+                removed.append(rel)
 
-        if self.prescan is not None and self.full_snapshot:
+        if self.prescan is not None and self.full_snapshot and not self.settled:   # records from older versions
             for rel in self.ws.scan():
                 if rel not in self.prescan and rel not in self.saved:
                     to_trash(self.ws.root / rel, rel)
@@ -89,12 +118,17 @@ class TurnRecord:
                 if full.exists():
                     to_trash(full, rel)
                 continue
-            if full.is_dir():
-                shutil.rmtree(full)
-            elif full.exists():
-                full.unlink()
+            b = Path(bak)
+            if full.is_file() and b.is_file() and filecmp.cmp(full, b, shallow=False):
+                on_disk = full.resolve()
+                if on_disk.name != full.name:   # renamed in letter case only (Windows): rename it back
+                    on_disk.rename(full)
+                    restored.append(rel)
+                continue                       # already as it was
+            if full.exists():
+                to_trash(full, rel, created=False)
             full.parent.mkdir(parents=True, exist_ok=True)
-            if Path(bak).is_dir():
+            if b.is_dir():
                 shutil.copytree(bak, full)
             else:
                 shutil.copy2(bak, full)
@@ -110,6 +144,7 @@ def undo_last(ws: Workspace):
         return None
     rec = TurnRecord.load(ws, dirs[-1])
     restored, removed = rec.undo()
+    ws.drop_history(rec.turn)
     return rec.turn, restored, removed
 
 

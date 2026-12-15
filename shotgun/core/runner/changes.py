@@ -95,8 +95,12 @@ class ChangeActions:
         dest = self.ws.resolve(a.attrs["to"])
         if dest.is_dir() and dest != src:
             dest = self.ws.resolve(self.ws.rel(dest / src.name))
-        if dest == src and str(dest) != str(src) and a.kind == "MOVE":
-            return src, dest                    # same file, other letter case: a rename on Windows
+        if dest == src and a.kind == "MOVE":
+            # same file, other letter case: a rename on Windows. resolve() gives the name on disk, so
+            # take the new spelling from what was asked
+            name = Path(a.attrs["to"].strip().strip('"').replace("\\", "/").rstrip("/")).name
+            if name and name != src.name and name.lower() == src.name.lower():
+                return src, src.with_name(name)
         if dest == src:
             raise ActionError(f"{self.ws.rel(src)} is already there")
         if src in dest.parents:

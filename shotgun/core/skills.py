@@ -53,3 +53,18 @@ def read_skill(name: str, file: str | None = None):
     files = sorted(p.relative_to(d).as_posix() for p in d.rglob("*")
                    if p.is_file() and "__pycache__" not in p.parts)
     return d, f, files
+
+
+def file_summary(files: list[str]) -> str:
+    """SKILL's file list, short: a schemas folder (dozens of .xsd files the AI never reads) is one entry."""
+    out, folders = [], {}
+    for f in files:
+        parts = f.split("/")
+        if "schemas" in parts[:-1]:
+            k = "/".join(parts[:parts.index("schemas") + 1]) + "/"
+            if k not in folders:
+                out.append(k)
+            folders[k] = folders.get(k, 0) + 1
+        else:
+            out.append(f)
+    return ", ".join(f"{f} ({folders[f]} schema files)" if f in folders else f for f in out[:80])

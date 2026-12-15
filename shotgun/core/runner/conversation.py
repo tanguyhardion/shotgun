@@ -24,7 +24,7 @@ class ConversationActions:
         text, _, _ = read_text_file(f)
         head = (f"skill '{d.name}', file {f.relative_to(d).as_posix()}\n"
                 f"skill folder (absolute; run its scripts from PY/PS with this path): {d}\n"
-                f"files: {', '.join(files[:80])}\n"
+                f"files: {skills.file_summary(files)}\n"
                 f"{skills.WINDOWS_NOTE}\n"
                 "----\n")
         return True, head + text

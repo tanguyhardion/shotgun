@@ -87,6 +87,8 @@ class FileTests(Base):
                                   '@@READ path="src/app.py"')
         self.assertTrue(ok, text)
         self.assertIn("     2\t    return 1", text)
+        self.assertIn("2 lines; showing 1-2", text)            # the final newline isn't one more line
+        self.assertNotIn("     3\t", text)
         text, ok = self.run_block('@@EDIT path="src/app.py"', "@@OLD", "    return 1", "@@NEW", "    return 2", "@@END")
         self.assertTrue(ok, text)
         self.assertEqual((self.dir / "src/app.py").read_text(), "def f():\n    return 2\n")
@@ -239,6 +241,33 @@ class ScriptTests(Base):
         self.assertFalse((self.dir / "new.txt").exists())
         self.assertIn("new.txt", removed)
 
+    def test_undo_after_script_leaves_later_work_alone(self):
+        (self.dir / "keep.txt").write_text("original")
+        (self.dir / "mine.txt").write_text("v1")
+        text, ok = self.run_block("@@PY", "open('keep.txt', 'w').write('changed')", "@@END")
+        self.assertTrue(ok, text)
+        # the user works on after the turn: edits a file the script didn't touch, adds one, and edits
+        # the file the script changed
+        (self.dir / "mine.txt").write_text("v2")
+        (self.dir / "added.txt").write_text("new")
+        (self.dir / "keep.txt").write_text("changed, then mine")
+        turn, restored, removed = core.undo_last(self.ws)
+        self.assertEqual(restored, ["keep.txt"])
+        self.assertEqual(removed, [])
+        self.assertEqual((self.dir / "keep.txt").read_text(), "original")
+        self.assertEqual((self.dir / "mine.txt").read_text(), "v2")
+        self.assertEqual((self.dir / "added.txt").read_text(), "new")
+        # the user's later version of keep.txt isn't lost
+        self.assertEqual((self.ws.meta / f"trash/undo-turn{turn:04d}/keep.txt").read_text(), "changed, then mine")
+        self.assertEqual(self.ws.history(), [])                 # undone turns leave the hand-off
+        # an EDIT before a script in the same turn is still undone
+        text, ok = self.run_block('@@EDIT path="mine.txt"', "@@OLD", "v2", "@@NEW", "v3", "@@END",
+                                  "@@PY", "print(1)", "@@END")
+        self.assertTrue(ok, text)
+        turn, restored, removed = core.undo_last(self.ws)
+        self.assertEqual((restored, removed), (["mine.txt"], []))
+        self.assertEqual((self.dir / "mine.txt").read_text(), "v2")
+
     def test_python_error_and_timeout(self):
         text, ok = self.run_block("@@PY", "raise ValueError('boom')", "@@END")
         self.assertFalse(ok)
@@ -275,6 +304,9 @@ class SkillAndPromptTests(Base):
         (skills.SKILLS_DIR / "docx" / "scripts").mkdir(parents=True)
         (skills.SKILLS_DIR / "docx" / "SKILL.md").write_text("---\nname: docx\ndescription: Word files\n---\nUse pandoc.")
         (skills.SKILLS_DIR / "docx" / "scripts" / "x.py").write_text("")
+        (skills.SKILLS_DIR / "docx" / "scripts" / "office" / "schemas" / "iso").mkdir(parents=True)
+        for n in ("iso/a.xsd", "b.xsd"):
+            (skills.SKILLS_DIR / "docx" / "scripts" / "office" / "schemas" / n).write_text("")
 
     def tearDown(self):
         shutil.rmtree(skills.SKILLS_DIR, ignore_errors=True)
@@ -286,6 +318,8 @@ class SkillAndPromptTests(Base):
         self.assertTrue(ok, text)
         self.assertIn("Use pandoc.", text)
         self.assertIn("scripts/x.py", text)
+        self.assertIn("scripts/office/schemas/ (2 schema files)", text)
+        self.assertNotIn("a.xsd", text)
         self.assertIn("Microsoft Office through COM", text)      # the Windows note replaces soffice/recalc
         text, ok = self.run_block('@@SKILL name="nope"')
         self.assertFalse(ok)
@@ -592,6 +626,13 @@ class Tier3Tests(Base):
         core.undo_last(self.ws)
         self.assertEqual((self.dir / "taken.txt").read_text(), "T")
         self.assertEqual((self.dir / "d/f.txt").read_text(), "F")
+        # only the letter case changes
+        text, ok = self.run_block('@@MOVE path="taken.txt" to="Taken.TXT"')
+        self.assertTrue(ok, text)
+        self.assertIn("moved taken.txt to Taken.TXT", text)
+        self.assertIn("Taken.TXT", [p.name for p in self.dir.iterdir()])
+        core.undo_last(self.ws)
+        self.assertIn("taken.txt", [p.name for p in self.dir.iterdir()])
 
     def test_script_diff(self):
         (self.dir / "a.txt").write_text("one\ntwo\nthree\n")
@@ -644,6 +685,18 @@ class Tier3Tests(Base):
         with mock.patch.object(core_git, "in_git_repo", return_value=False):
             text, ok = self.run_block("@@DIFF")
         self.assertIn(": none", text)
+        # this turn's own changes, before it ends: an EDIT, and a file a script made
+        (self.dir / "b.txt").write_text("x\n")
+        with mock.patch.object(core_git, "in_git_repo", return_value=False):
+            text, ok = self.run_block('@@EDIT path="b.txt"', "@@OLD", "x", "@@NEW", "y", "@@END",
+                                      "@@PY", "open('s.txt', 'w').write('z')", "@@END", "@@DIFF")
+            self.assertIn("modified: b.txt", text)
+            self.assertIn("created: s.txt", text)
+            self.assertIn("+y", text)
+            text, ok = self.run_block('@@EDIT path="b.txt"', "@@OLD", "y", "@@NEW", "w", "@@END",
+                                      f'@@DIFF since={self.turn + 1}')
+            self.assertIn("-y", text)
+            self.assertIn("+w", text)
 
 
 @unittest.skipUnless(shutil.which("git"), "git not installed")

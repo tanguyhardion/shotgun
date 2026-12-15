@@ -35,7 +35,10 @@ def extract_lines(path: Path):
                 desc += f", {im.width}x{im.height} px, mode {im.mode}"
         raise ActionError(desc + " (Shotgun can't show images to you; ATTACH it to have the user upload it)")
     text, enc, nl = read_text_file(path)
-    return text.split("\n"), f"text ({enc}, {'CRLF' if nl == chr(13) + chr(10) else 'LF'})"
+    lines = text.split("\n")
+    if len(lines) > 1 and lines[-1] == "":     # the final newline ends the last line, it isn't one more
+        lines.pop()
+    return lines, f"text ({enc}, {'CRLF' if nl == chr(13) + chr(10) else 'LF'})"
 
 
 def _zip_xml_text(path: Path, member_re: str, para_tag: str, text_tag: str, label: str):

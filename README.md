@@ -91,7 +91,7 @@ When an output is too long for the chat, the results keep its start and end, and
 ## Safety
 - **Approval modes** (top right): *Ask* (default), *Auto read-only* (runs turns that only read), or *Auto all*. Keep "ask" until you trust the flow.
 - **Workspace only:** paths outside the workspace and the `.shotgun` folder are refused for READ, WRITE, EDIT, DELETE, MOVE, COPY and the other file actions. **Scripts (PS/PY) are not confined**: they run with your permissions. That's what the approval step is for, so read them before you run them.
-- **Undo:** Shotgun backs up every file it changes. Before the first script of a turn, it snapshots the whole workspace (if under 200 MB). **Undo last turn** restores those files and moves files that turn created to `.shotgun\trash`. Undo again to go further back; the last 20 turns are kept.
+- **Undo:** Shotgun backs up every file it changes. Before the first script of a turn, it snapshots the whole workspace (if under 200 MB). **Undo last turn** restores the files that turn changed (scripts included) and moves files it created to `.shotgun\trash`; it leaves every other file alone, and if you edited one of its files since, your version goes to the trash too. Undo again to go further back; the last 20 turns are kept.
 - **Log:** every turn is recorded in `.shotgun\log.md`.
 - **Untrusted content:** files the AI reads can contain text that tries to steer it. The approval step protects against that too.
 

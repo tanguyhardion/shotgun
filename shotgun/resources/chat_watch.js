@@ -12,6 +12,7 @@
 // user sent a message, or a block was seen streaming in), it is the last block on the page, it ends
 // with @@DONE, its text has been still for a moment and the site no longer shows a Stop button. Blocks
 // already in the chat (history, chats switched to, older messages loaded by scrolling) are marked seen.
+// "Seen" goes by message element, so the AI sending the very same block again later is still offered.
 (() => {
   if (window.__shotgun) return
   const POLL = 400, QUIET = 1200, ARM_KEEP = 15000
@@ -32,7 +33,9 @@
   const SEND_WORDS = /\b(send|submit|envoyer|senden|enviar|invia)/i
 
   const S = window.__shotgun = {
-    seen: new Set(), armedAt: 0, href: location.href,
+    seen: new Set(),    // texts of blocks already on the page or offered: they don't arm the page as they stream
+    handled: new WeakMap(),   // block element -> the text it had when looked at: each AI message is offered once
+    armedAt: 0, href: location.href,
     last: null,         // {el, text, changed}: the last block on the page as seen at the previous poll
     auto: false,        // put the session message in front of a new chat's first message
     starting: false,    // doing that right now
@@ -175,14 +178,14 @@
       S.last = { el: cur.el, text: cur.text, changed: now }
       return
     }
-    if (S.seen.has(k) || !done(cur.text) || now - prev.changed < QUIET || generating()) return
-    S.seen.add(k)
-    all.forEach((b) => S.seen.add(key(b.text)))
+    // by element, not text: the AI may send the very same block again in a new message
+    if (S.handled.get(cur.el) === k || !done(cur.text) || now - prev.changed < QUIET || generating()) return
+    all.forEach((b) => { S.handled.set(b.el, key(b.text)); S.seen.add(key(b.text)) })
     if (!S.armedAt) return                     // there before we looked: history
-    S.armedAt = 0
     const api = window.pywebview && window.pywebview.api
-    if (api && api.offer) api.offer(cur.text)
-    else S.seen.delete(k)                      // the bridge isn't up yet: try again next poll
+    if (!(api && api.offer)) { S.handled.delete(cur.el); return }   // the bridge isn't up yet: next poll
+    S.armedAt = 0
+    api.offer(cur.text)
   }
   setInterval(() => { try { tick() } catch (e) { /* the page changed under us: next poll */ } }, POLL)
 

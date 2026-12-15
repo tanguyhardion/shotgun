@@ -65,7 +65,7 @@ class DescribeTest(unittest.TestCase):
         self.assertEqual((d["mode"], d["group"], d["target"], d["body"], d["stats"]),
                          ("plan", "read", "T", "1. x\n2. y", "2 lines"))
         d = self.one('@@PY background=true\nprint(1)\n@@END')
-        self.assertEqual((d["mode"], d["stats"]), ("code", "1 lines, background"))
+        self.assertEqual((d["mode"], d["stats"]), ("code", "1 line, background"))
         self.assertEqual(self.one('@@STOP id="bg1"')["group"], "change")
         self.assertEqual(self.one('@@OUTPUT id="bg1"')["group"], "read")
 
@@ -116,6 +116,7 @@ class ChatWindowTest(unittest.TestCase):
         a = self.api = app.Api.__new__(app.Api)
         a._cfg, a._ws, a._pending, a._busy, a._window = {"theme": "light"}, None, None, False, None
         a._block, a._chat, a._chat_hwnd, a._via_chat, a._exiting, a._out = (None, 0.0), None, 0, False, False, ""
+        a._block_offered = False
         a._return_to, a._last_clip, a._ready, a._pictures = 0, None, mock.MagicMock(), []
         a._focus, a._clip = mock.MagicMock(), mock.MagicMock()
         a._webview = mock.MagicMock()
@@ -164,6 +165,12 @@ class ChatWindowTest(unittest.TestCase):
         self.api._block = (digest(block), time.monotonic())
         self.assertTrue(self.api._repeat(block))               # answered just now
         self.assertFalse(self.api._repeat(block.replace("LIST", "READ")))
+        # the chat window's watch offers each AI message once: after a block it offered, the same
+        # block offered again is a new message (the AI checking on a background process)
+        self.assertTrue(self.api._repeat(block, offered=True))   # it was copied: the offer is the same one
+        self.api._block_offered = True
+        self.assertFalse(self.api._repeat(block, offered=True))
+        self.assertTrue(self.api._repeat(block))                 # but copying it as well still isn't
 
     def test_results_go_into_the_chat(self):
         self.api.open_chat("https://chat.example.com")

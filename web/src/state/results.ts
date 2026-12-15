@@ -2,35 +2,45 @@ export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' :
 
 export type ResultBlock = { n: number; label: string; status: string; out: string }
 
-/** Reads the `[n] LABEL  -> ok|FAILED|SKIPPED` lines of a results message. */
+const HEADER = /^\[(\d+)\] (.*?)\s+-> (ok|FAILED|SKIPPED.*)$/
+
+/** Reads the `[n] LABEL  -> ok|FAILED|SKIPPED` lines of a results message.
+ *
+ * An action's output can hold anything, lines that look like a header or a section included, so this
+ * works from the end: the END line is the last one, the task list the last section before it, and
+ * action n's header is the last `[n] ...` line after a blank line before action n+1's header. */
 export function parseResults(text: string) {
   const lines = text.split('\n')
   const head = lines[0] || ''
-  const blocks: { n: number; label: string; status: string; lines: string[] }[] = []
-  let cur: (typeof blocks)[number] | null = null
-  let foot = ''
-  const re = /^\[(\d+)\] (.*?)\s+-> (ok|FAILED|SKIPPED.*)$/
-  for (const l of lines.slice(1)) {
-    const m = re.exec(l)
-    if (m) {
-      cur = { n: +m[1], label: m[2], status: m[3], lines: [] }
-      blocks.push(cur)
-      continue
+  let end = lines.length
+  while (end > 1 && !lines[end - 1].startsWith('### END RESULTS')) end--
+  const foot = end > 1 ? lines[end - 1].replace(/^### END RESULTS:?\s*/, '') : ''
+  let stop = end > 1 ? end - 1 : lines.length
+  for (let i = stop - 1; i > 1; i--) {
+    if (/^### Task list \(\d+\/\d+ done\)/.test(lines[i]) && lines[i - 1] === '') { stop = i; break }
+  }
+  const at = (i: number) => (i > 1 && lines[i - 1] === '' ? HEADER.exec(lines[i]) : null)
+  const count = /(\d+)\/(\d+) actions ran/.exec(head)
+  let total = count ? +count[2] : 0
+  if (!count) for (let i = 1; i < stop; i++) total = Math.max(total, +(at(i)?.[1] ?? 0))
+  const found: { n: number; label: string; status: string; i: number }[] = []
+  let bound = stop
+  for (let n = total; n >= 1; n--) {
+    for (let i = bound - 1; i > 1; i--) {
+      const m = at(i)
+      if (m && +m[1] === n) {
+        found.unshift({ n, label: m[2], status: m[3], i })
+        bound = i
+        break
+      }
     }
-    if (l.startsWith('### END RESULTS')) {
-      foot = l.replace(/^### END RESULTS:?\s*/, '')
-      cur = null
-      continue
-    }
-    if (l.startsWith('### ')) {     // a section after the actions (the task list): not part of the last one
-      cur = null
-      continue
-    }
-    cur?.lines.push(l)
   }
   return {
     head,
     foot,
-    blocks: blocks.map<ResultBlock>((b) => ({ n: b.n, label: b.label, status: b.status, out: b.lines.join('\n').replace(/\n+$/, '') })),
+    blocks: found.map<ResultBlock>((b, k) => ({
+      n: b.n, label: b.label, status: b.status,
+      out: lines.slice(b.i + 1, k + 1 < found.length ? found[k + 1].i : stop).join('\n').replace(/\n+$/, ''),
+    })),
   }
 }

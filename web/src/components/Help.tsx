@@ -59,7 +59,7 @@ export function Help() {
 
             <h3>Safety</h3>
             <ul>
-              <li><b>Undo last turn</b> restores the files a turn changed. Shotgun backs up before every change; the last 20 turns are kept.</li>
+              <li><b>Undo last turn</b> restores the files a turn changed and moves the ones it created to .shotgun\trash; other files are left alone, and your own later edits to its files go to the trash too. Shotgun backs up before every change; the last 20 turns are kept.</li>
               <li>PowerShell and Python scripts are <b>not</b> confined to the folder: they run with your permissions. Read them before running.</li>
               <li>Files the AI reads can contain text that tries to steer it. Reviewing each turn is your protection.</li>
             </ul>
