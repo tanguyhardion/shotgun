@@ -31,7 +31,7 @@ export type Todo = { goal: string; items: TodoItem[] }
 export type Chat = { url: string; open: boolean }
 
 export type Api = {
-  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; watch: boolean; theme: Theme; todo?: Todo; procs?: Proc[]; chat?: Chat; stale?: boolean }>
+  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; watch: boolean; theme: Theme; todo?: Todo; procs?: Proc[]; chat?: Chat }>
   set_mode(mode: number): Promise<unknown>
   set_back(back: number): Promise<unknown>
   set_watch(watch: boolean): Promise<unknown>
@@ -93,8 +93,6 @@ export type State = {
   /** Background processes the AI started (PS/PY background=true). */
   procs: Proc[]
   chat: Chat
-  /** The agent instructions changed since the user last copied them. */
-  stale: boolean
   status: { msg: string; kind: string }
   modal: ModalRequest | null
   /** The help dialog (the ? in the top bar). */

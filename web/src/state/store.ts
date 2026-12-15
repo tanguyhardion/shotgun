@@ -9,7 +9,7 @@ export type * from './types'
 
 let state: State = {
   ready: false, ws: null, view: 'idle', pending: null, block: 0, sel: 0, running: false, at: null,
-  history: [], shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], chat: { url: '', open: false }, watch: true, stale: false, mode: 0, back: 0, theme: 'light',   // as the page's CSS starts, until boot() applies the saved theme
+  history: [], shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], chat: { url: '', open: false }, watch: true, mode: 0, back: 0, theme: 'light',   // as the page's CSS starts, until boot() applies the saved theme
   status: { msg: 'Starting…', kind: 'idle' }, modal: null, help: false,
 }
 const listeners = new Set<() => void>()
@@ -52,7 +52,7 @@ export async function boot(bridge: Api) {
   const st = await api.init()
   applyTheme(st.theme)
   home({
-    ready: true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, watch: st.watch, todo: st.todo ?? state.todo, procs: st.procs ?? [], chat: st.chat ?? state.chat, stale: !!st.stale,
+    ready: true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, watch: st.watch, todo: st.todo ?? state.todo, procs: st.procs ?? [], chat: st.chat ?? state.chat,
     status: {
       msg: st.workspace ? 'Ready. Copy the session to start a chat, or copy an @@ACTIONS block.'
                         : 'Choose a workspace folder to start.',
@@ -67,7 +67,6 @@ const handlers: Record<string, (d: never) => void> = {
   todo: (d: Todo) => set({ todo: d }),
   procs: (d: Proc[]) => set({ procs: d }),
   chat: (d: Chat) => set({ chat: d }),
-  stale: (d: boolean) => set({ stale: d }),
   need_workspace: () => { if (!state.ws) set({ view: 'setup' }) },
   // a question or a plan is what the user has to deal with first: show it
   pending: (d: { actions: Action[]; turn?: number }) =>

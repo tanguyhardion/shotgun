@@ -140,12 +140,7 @@ class ChatWindow:
             return ""
         self._ws.mark_chat_start()
         self._copy(text, "Session", "prompt", clip=False)
-        if self._cfg.get("agent_version") != version:
-            self._status("Session sent with your first message, but your agent's instructions are out of date "
-                         "(Shotgun's prompt or skills changed): copy the agent instructions again and update the "
-                         "agent.", "error")
-        else:
-            self._status("New chat: the session message went in front of your first message.", "ok")
+        self._status("New chat: the session message went in front of your first message.", "ok")
         return text
 
     def _from_chat(self, text: str, check: bool = True):

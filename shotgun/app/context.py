@@ -13,17 +13,10 @@ from .config import TEMPLATE
 class ContextCopies:
     """Api mixin: the Copy buttons."""
 
-    def _instructions_stale(self) -> bool:
-        """Whether the instructions the user saved in their agent have changed since (never copied: no)."""
-        saved = self._cfg.get("agent_version")
-        return bool(saved) and saved != core.build_instructions(TEMPLATE)[1]
-
     def copy_instructions(self):
-        """The fixed part, to save once as the web AI's agent/project instructions."""
+        """The fixed part, to save once as the web AI's agent/project instructions. Whether an agent's
+        copy is current is the AI's check: it compares its version with the session header's."""
         text, version = core.build_instructions(TEMPLATE)
-        self._cfg["agent_version"] = version
-        self._save_cfg()
-        self._emit("stale", False)
         self._copy(text, f"Agent instructions {version}", "instructions")
         self._status("Agent instructions copied. Paste them into your AI agent's instructions and save it.", "ok")
         return version
@@ -36,11 +29,7 @@ class ContextCopies:
         _, version = core.build_instructions(TEMPLATE)
         self._copy(core.build_session_header(self._ws, version, self._settings), "Session", "prompt")
         self._ws.mark_chat_start()
-        if self._cfg.get("agent_version") != version:
-            self._status("Session copied, but your agent's instructions are out of date (Shotgun's prompt or "
-                         "skills changed): copy the agent instructions again and update the agent.", "error")
-        else:
-            self._status("Session copied. Start a new chat with your agent, paste it, then add your task.", "ok")
+        self._status("Session copied. Start a new chat with your agent, paste it, then add your task.", "ok")
         return version
 
     def copy_handoff(self):
