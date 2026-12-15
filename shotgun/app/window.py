@@ -53,6 +53,84 @@ def window_geometry(want_w=1240, want_h=760, margin=24):
         return want_w, want_h, None, None
 
 
+class _PLACEMENT(ctypes.Structure):
+    _fields_ = [("length", wintypes.UINT), ("flags", wintypes.UINT), ("showCmd", wintypes.UINT),
+                ("ptMinPosition", wintypes.POINT), ("ptMaxPosition", wintypes.POINT),
+                ("rcNormalPosition", wintypes.RECT)]
+
+
+def get_placement(hwnd: int) -> dict | None:
+    """Where the window is, to save at close: its restored rectangle (real pixels, workspace
+    coordinates) and whether it's maximized, also when it was minimized from maximized."""
+    if sys.platform != "win32" or not hwnd:
+        return None
+    try:
+        p = _PLACEMENT()
+        p.length = ctypes.sizeof(p)
+        if not ctypes.windll.user32.GetWindowPlacement(wintypes.HWND(hwnd), ctypes.byref(p)):
+            return None
+        r = p.rcNormalPosition
+        maximized = p.showCmd == 3 or (p.showCmd == 2 and bool(p.flags & 2))   # SW_SHOWMAXIMIZED; WPF_RESTORETOMAXIMIZED
+        return {"x": r.left, "y": r.top, "w": r.right - r.left, "h": r.bottom - r.top, "max": maximized}
+    except Exception:
+        return None
+
+
+def valid_placement(saved) -> dict | None:
+    """The saved placement, if it's well formed and its title bar is still on a screen (a monitor
+    may have been unplugged since)."""
+    if sys.platform != "win32" or not isinstance(saved, dict):
+        return None
+    try:
+        x, y, w, h = (int(saved[k]) for k in ("x", "y", "w", "h"))
+        if w < 200 or h < 150:
+            return None
+        bar = wintypes.RECT(x + 40, y, x + w - 40, y + 32)
+        if not ctypes.windll.user32.MonitorFromRect(ctypes.byref(bar), 0):   # MONITOR_DEFAULTTONULL
+            return None
+        return {"x": x, "y": y, "w": w, "h": h, "max": bool(saved.get("max"))}
+    except Exception:
+        return None
+
+
+def set_placement(hwnd: int, saved: dict):
+    """Put a window that isn't shown yet back where get_placement found it. Maximizing is left to
+    WinForms (pywebview's `maximized`), so it knows the window's state."""
+    try:
+        p = _PLACEMENT()
+        p.length = ctypes.sizeof(p)
+        p.showCmd = 0       # SW_HIDE: set the rectangle, show nothing yet
+        p.rcNormalPosition = wintypes.RECT(saved["x"], saved["y"], saved["x"] + saved["w"], saved["y"] + saved["h"])
+        ctypes.windll.user32.SetWindowPlacement(wintypes.HWND(hwnd), ctypes.byref(p))
+    except Exception:
+        pass
+
+
+def track_placement(window, saved: dict | None, store):
+    """Restore a pywebview window to `saved` (from valid_placement; create it with
+    maximized=saved["max"] and an x and y, so WinForms doesn't center it) before it's shown, and
+    call store(placement) as it closes."""
+    def before_show():
+        if saved:
+            try:
+                form = window.native
+                state = form.WindowState
+                set_placement(form.Handle.ToInt64(), saved)
+                form.WindowState = state    # the resize just made WinForms think it's Normal again
+            except Exception:
+                pass
+
+    def closing():
+        try:
+            p = get_placement(window.native.Handle.ToInt64())
+        except Exception:
+            p = None
+        if p:
+            store(p)
+    window.events.before_show += before_show
+    window.events.closing += closing
+
+
 def free_port() -> int:
     """pywebview's fixed port outside private mode could be taken (another Shotgun, say)."""
     import socket

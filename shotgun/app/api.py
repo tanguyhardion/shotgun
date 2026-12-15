@@ -74,6 +74,10 @@ class Api(ChatWindow, Delivery, ContextCopies):
     def _load_cfg(self) -> dict:
         return load_config()
 
+    def _set_cfg(self, key: str, value):
+        self._cfg[key] = value
+        self._save_cfg()
+
     def _save_cfg(self):
         self._cfg["workspace"] = str(self._ws.root) if self._ws else None
         save_config(self._cfg)

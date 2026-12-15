@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from .. import core
 from .clipboard import digest
 from .config import BACK, BG, CHAT_JS, MIME, TEMPLATE
-from .window import set_icon, titlebar, window_geometry
+from .window import set_icon, titlebar, track_placement, valid_placement, window_geometry
 
 if TYPE_CHECKING:
     from .api import Api
@@ -62,9 +62,12 @@ class ChatWindow:
         if self._webview is None:
             return {"error": "The chat window needs pywebview.", **self._chat_info()}
         w, h, x, y = window_geometry(1000, 900)
+        saved = valid_placement(self._cfg.get("chat_window"))
         win = self._webview.create_window("Shotgun chat", url, js_api=ChatBridge(self), width=w, height=h,
+                                          x=x, y=y, maximized=bool(saved and saved["max"]),
                                           background_color=BG[self._theme()], text_select=True)
         self._chat = win
+        track_placement(win, saved, lambda p: self._set_cfg("chat_window", p))
 
         def shown():
             titlebar(win, self._theme())

@@ -9,7 +9,8 @@ import threading
 from .. import core
 from .api import Api
 from .config import BG, UI, WEBVIEW_DATA
-from .window import free_port, own_taskbar_entry, set_icon, titlebar, window_geometry
+from .window import (free_port, own_taskbar_entry, set_icon, titlebar, track_placement, valid_placement,
+                     window_geometry)
 
 
 def main():
@@ -24,10 +25,12 @@ def main():
     api = Api()
     theme = api._theme()
     w, h, x, y = window_geometry()
+    saved = valid_placement(api._cfg.get("window"))
     window = webview.create_window("Shotgun", str(UI), js_api=api, width=w, height=h, x=x, y=y,
-                                   min_size=(min(960, w), min(600, h)),
+                                   min_size=(min(960, w), min(600, h)), maximized=bool(saved and saved["max"]),
                                    background_color=BG[theme], text_select=True)
     api._window = window
+    track_placement(window, saved, lambda p: api._set_cfg("window", p))
     api._webview = webview
 
     def closing():
