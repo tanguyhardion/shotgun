@@ -6,9 +6,9 @@ import {
 } from '@/components/liquid-glass/glass-dropdown-menu'
 
 import { Icon, Mark, type IconName } from './icons'
-import { parseResults, plural } from './results'
+import { parseResults, plural } from '@/state/results'
 import { TodoList } from './Todo'
-import { cmd, useStore } from './store'
+import { cmd, useStore } from '@/state/store'
 
 const tip = (label: string, title: string) => <span className="seg-label" title={title}>{label}</span>
 const MODES = [

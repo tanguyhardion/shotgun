@@ -1,9 +1,9 @@
 // What a turn returned, or the note that was put on the clipboard.
 import { GlassButton } from '@/components/liquid-glass'
 
-import { Icon } from '../icons'
-import { parseResults, plural, type ResultBlock } from '../results'
-import { cmd, useStore } from '../store'
+import { Icon } from '@/components/icons'
+import { parseResults, plural, type ResultBlock } from '@/state/results'
+import { cmd, useStore } from '@/state/store'
 
 const NOTE: Record<string, string> = {
   prompt: 'Paste it into a new chat with your agent, then add your task.',

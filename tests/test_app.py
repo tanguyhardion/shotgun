@@ -5,8 +5,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import shotgun_core as core
-import shotgun_app as app
+from shotgun import app, core
+from shotgun.app import config, delivery
+from shotgun.app.clipboard import digest
+
+
+class PathsTest(unittest.TestCase):
+    def test_resources_exist(self):
+        # the app finds these relative to the package: a moved file breaks the window, not the tests
+        for p in (config.UI, config.ICON, config.CHAT_JS, config.TEMPLATE):
+            self.assertTrue(p.is_file(), p)
 
 
 class DescribeTest(unittest.TestCase):
@@ -92,7 +100,7 @@ class ChatWindowTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        patcher = mock.patch.object(app, "CONFIG", Path(self.tmp.name) / "cfg.json")
+        patcher = mock.patch.object(config, "CONFIG", Path(self.tmp.name) / "cfg.json")
         patcher.start()
         self.addCleanup(patcher.stop)
         a = self.api = app.Api.__new__(app.Api)
@@ -129,12 +137,12 @@ class ChatWindowTest(unittest.TestCase):
 
     def test_repeat(self):
         block = "@@ACTIONS\n@@LIST\n@@DONE"
-        self.api._block = (app._hash(block), 0.0)
+        self.api._block = (digest(block), 0.0)
         self.api._pending = ["x"]
         self.assertTrue(self.api._repeat(block + "\n"))       # pending: the same block copied as well
         self.api._pending = None
         self.assertFalse(self.api._repeat(block))              # dismissed: may come again
-        self.api._block = (app._hash(block), time.monotonic())
+        self.api._block = (digest(block), time.monotonic())
         self.assertTrue(self.api._repeat(block))               # answered just now
         self.assertFalse(self.api._repeat(block.replace("LIST", "READ")))
 
@@ -156,7 +164,7 @@ class ChatWindowTest(unittest.TestCase):
         (root / "notes.docx").write_bytes(b"x")
         self.api.open_chat("https://chat.example.com")
         self.api._via_chat = True
-        with mock.patch.object(app.subprocess, "Popen") as popen:
+        with mock.patch.object(delivery.subprocess, "Popen") as popen:
             msg = self.api._attach(root / "page1.png")
             self.assertIn("goes into the chat with these results", msg)
             popen.assert_not_called()

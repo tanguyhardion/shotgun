@@ -1,0 +1,161 @@
+"""Scripts: PS and PY, in the foreground (with a timeout) or the background, and OUTPUT and STOP for
+background processes. Scripts aren't confined to the workspace: the user's approval is the safeguard."""
+from __future__ import annotations
+
+import base64
+import codecs
+import os
+import re
+from pathlib import Path
+
+from ..constants import OFFICE_EXT, OUT_DIR, SHOTGUN_DIR
+from ..errors import ActionError
+from ..process import python_exe, run_process
+from ..text import truthy, unified_diff
+from .base import int_attr
+
+
+class ScriptActions:
+    def _script(self, a, rec, cmd, ext):
+        note = rec.before_script(self.s.snapshot_limit_mb)
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        if truthy(a.attrs.get("background", "false")):
+            return self._start_background(a, cmd, env, note)
+        timeout = int_attr(a, "timeout", self.s.default_timeout, lo=1, hi=self.s.max_timeout)
+        before = self.ws.scan()
+        code, out, err, secs, timed_out = run_process(cmd, self.ws.root, timeout, env)
+        after = self.ws.scan()
+        created = [r for r in after if r not in before]
+        deleted = [r for r in before if r not in after]
+        modified = [r for r in after if r in before and after[r] != before[r]]
+        parts = [f"exit code {code} in {secs:.1f}s" + (f" (KILLED after {timeout}s timeout)" if timed_out else "")]
+        if note:
+            parts.append(note)
+        if out.strip():
+            parts.append("stdout:\n" + self._spill(out.rstrip(), self.s.max_output_chars, "stdout"))
+        if err.strip():
+            parts.append("stderr:\n" + self._spill(err.rstrip(), self.s.max_output_chars // 2, "stderr"))
+        if not out.strip() and not err.strip():
+            parts.append("(no output)")
+        diffs = self._script_diffs(rec, modified, created)
+        if diffs:
+            parts.append(diffs)
+        self._changed += created + modified + deleted
+        changes = [f"{k}: {', '.join(v[:30])}" + (f" (+{len(v) - 30} more)" if len(v) > 30 else "")
+                   for k, v in (("created", created), ("modified", modified), ("deleted", deleted)) if v]
+        parts.append("workspace changes: " + ("; ".join(changes) if changes else "none"))
+        return code == 0 and not timed_out, "\n".join(parts)
+
+    def _script_diffs(self, rec, modified, created, max_files=10, max_lines=60) -> str:
+        """What a script changed in text, Word, Excel, PowerPoint and PDF files, as diffs. The 'before'
+        is the file as the turn's last change left it, else its backup from the start of the turn."""
+        for rel in created:
+            self._shadow[rel] = self._text_of(self.ws.root / rel)
+        out, none, binary = [], [], 0
+        for rel in modified:
+            full = self.ws.root / rel
+            new = self._text_of(full)
+            if rel in self._shadow:
+                old = self._shadow[rel]
+            else:
+                bak = rec.saved.get(rel)
+                old = self._text_of(Path(bak)) if bak else None
+            self._shadow[rel] = new
+            if new is None:
+                binary += 1
+            elif old is None:
+                none.append(rel)
+            elif old != new and len(out) < max_files:
+                d = unified_diff(old, new, rel, max_lines)
+                out.append(("(text extract) " if full.suffix.lower() in OFFICE_EXT else "") + d)
+            elif old != new:
+                none.append(rel)
+        if not out and not none:
+            return ""
+        parts = ["changes in modified files:"] + out if out else []
+        if none:
+            parts.append(f"not shown (no copy from before, or over {max_files} files): {', '.join(none[:20])}"
+                         + (" ..." if len(none) > 20 else ""))
+        return "\n".join(parts)
+
+    def _until(self, a):
+        if not a.attrs.get("until"):
+            return None
+        try:
+            return re.compile(a.attrs["until"])
+        except re.error as e:
+            raise ActionError(f"bad until regex: {e}")
+
+    def _bg_report(self, e, matched: bool | None, until) -> str:
+        out = self.bg.take(e)
+        log = f"{SHOTGUN_DIR}/{OUT_DIR}/{e['log'].name}"
+        parts = [f'{e["id"]}: {self.bg.status(e)}']
+        if until is not None:
+            parts.append(f"until={until.pattern!r}: " + ("matched" if matched else "no match yet"))
+        parts.append(("new output:\n" + self._spill(out.rstrip(), self.s.max_output_chars, "bg"))
+                     if out.strip() else "(no new output)")
+        parts.append(f'full log: READ path="{log}"')
+        return "\n".join(parts)
+
+    def _start_background(self, a, cmd, env, note):
+        env["PYTHONUNBUFFERED"] = "1"       # print() shows up in the log as it happens
+        pid = self.bg.new_id(self.ws, a.attrs.get("name"))
+        e = self.bg.start(self.ws, pid, cmd, a.label(), env)
+        until = self._until(a)
+        matched = self.bg.wait(e, int_attr(a, "wait", 3, lo=0, hi=120), until)
+        running = e["proc"].poll() is None
+        head = (f'started in the background as id="{pid}"; '
+                + ('it is still running: @@OUTPUT id="%s" for more output, @@STOP id="%s" to end it' % (pid, pid)
+                   if running else "it has already ended"))
+        parts = [head] + ([note] if note else []) + [self._bg_report(e, matched, until)]
+        ok = running or e["proc"].returncode == 0
+        return ok, "\n".join(parts)
+
+    def do_output(self, a, rec):
+        if not a.attrs.get("id"):
+            es = sorted(self.bg.entries(self.ws), key=lambda e: e["start"])
+            if not es:
+                return True, "no background processes (they end when Shotgun closes)"
+            return True, "\n".join(f'{e["id"]}: {self.bg.status(e)}  ({e["label"]})' for e in es)
+        e = self.bg.get(self.ws, a.attrs["id"])
+        if not e:
+            known = ", ".join(x["id"] for x in self.bg.entries(self.ws)) or "none"
+            raise ActionError(f'no background process "{a.attrs["id"]}" (known: {known}; they end when '
+                              "Shotgun closes)")
+        until = self._until(a)
+        matched = self.bg.wait(e, int_attr(a, "wait", 0, lo=0, hi=120), until)
+        return True, self._bg_report(e, matched, until)
+
+    def do_stop(self, a, rec):
+        e = self.bg.get(self.ws, a.attrs["id"])
+        if not e:
+            raise ActionError(f'no background process "{a.attrs["id"]}"')
+        was = e["proc"].poll() is None
+        if was:
+            self.bg.kill(e, "the AI")
+        return True, ("stopped. " if was else "it had already ended. ") + self._bg_report(e, None, None)
+
+    def do_py(self, a, rec):
+        tmp = self.ws.meta / "tmp"
+        tmp.mkdir(exist_ok=True)
+        f = tmp / f"turn{rec.turn:04d}_line{a.line}.py"   # kept: a background script still reads it
+        f.write_text(a.body + "\n", "utf-8")
+        return self._script(a, rec, [python_exe(), "-X", "utf8", str(f)], ".py")
+
+    def do_ps(self, a, rec):
+        prelude = ("$ProgressPreference='SilentlyContinue'\n"
+                   "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8\n"
+                   "$OutputEncoding=[System.Text.Encoding]::UTF8\n")
+        script = prelude + a.body
+        exe = self.s.powershell
+        base = [exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"]
+        if len(script) < 7000:
+            enc = base64.b64encode(script.encode("utf-16-le")).decode()
+            cmd = base + ["-EncodedCommand", enc]
+        else:
+            tmp = self.ws.meta / "tmp"
+            tmp.mkdir(exist_ok=True)
+            f = tmp / f"turn{rec.turn:04d}_line{a.line}.ps1"
+            f.write_bytes(codecs.BOM_UTF8 + script.encode("utf-8"))
+            cmd = base + ["-File", str(f)]
+        return self._script(a, rec, cmd, ".ps1")

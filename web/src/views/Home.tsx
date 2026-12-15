@@ -1,8 +1,8 @@
 // Setup (no workspace) and the waiting screen.
 import { GlassButton } from '@/components/liquid-glass'
 
-import { Icon } from '../icons'
-import { cmd, useStore } from '../store'
+import { Icon } from '@/components/icons'
+import { cmd, useStore } from '@/state/store'
 
 const COLS = 17
 const ROWS = 7

@@ -3,7 +3,7 @@ import {
   GlassDialog, GlassDialogContent, GlassDialogDescription, GlassDialogFooter, GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog'
 
-import { cmd, useStore } from './store'
+import { cmd, useStore } from '@/state/store'
 
 export function Help() {
   const { help } = useStore()

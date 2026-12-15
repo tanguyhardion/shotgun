@@ -3,10 +3,10 @@ import { useEffect, useRef } from 'react'
 
 import { GlassButton, GlassSlideToConfirm } from '@/components/liquid-glass'
 
-import { Icon, type IconName } from '../icons'
-import { TodoList, parseTodo } from '../Todo'
-import { plural } from '../results'
-import { answerText, cmd, unanswered, useStore, type Action } from '../store'
+import { Icon, type IconName } from '@/components/icons'
+import { TodoList, parseTodo } from '@/components/Todo'
+import { plural } from '@/state/results'
+import { answerText, cmd, unanswered, useStore, type Action } from '@/state/store'
 
 const KIND_ICON: Record<string, IconName> = {
   READ: 'eye', LIST: 'map', GLOB: 'search', GREP: 'search', SKILL: 'book', WRITE: 'plus',

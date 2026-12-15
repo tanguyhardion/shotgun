@@ -1,7 +1,7 @@
 // Fake api for working on the design in a browser: open index.html?mock
 // (add &pending, &pending=ask, &pending=plan, &results, &pictures, &procs, &nows, &theme=dark). mock_data.json holds real core output.
 import data from './mock_data.json'
-import { receive, type Action, type Api, type Theme } from './store'
+import { receive, type Action, type Api, type Theme } from '@/state/store'
 
 const emit = (event: string, d: unknown) => receive({ event, data: d })
 const now = () => new Date().toTimeString().slice(0, 5)

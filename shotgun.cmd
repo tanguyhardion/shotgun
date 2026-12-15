@@ -6,4 +6,4 @@ if not exist ".venv\Scripts\pythonw.exe" (
     call setup.cmd %*
     exit /b
 )
-start "" ".venv\Scripts\pythonw.exe" shotgun_app.py %*
+start "" ".venv\Scripts\pythonw.exe" -m shotgun %*

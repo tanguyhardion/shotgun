@@ -62,7 +62,7 @@ if not exist "skills\docx\SKILL.md" (
 
 rem ---- 4. launch (pythonw: no console window stays open)
 echo Starting Shotgun ...
-start "" ".venv\Scripts\pythonw.exe" shotgun_app.py %*
+start "" ".venv\Scripts\pythonw.exe" -m shotgun %*
 exit /b 0
 
 :fail

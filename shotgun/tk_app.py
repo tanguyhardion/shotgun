@@ -1,9 +1,9 @@
-"""Shotgun's basic Tkinter window: the fallback shotgun_app.py runs when pywebview
-isn't installed. Standard library only. The main window is ui/ + shotgun_app.py.
+"""Shotgun's basic Tkinter window: the fallback `python -m shotgun` runs when pywebview isn't
+installed. Standard library only. The main window is ui/ + shotgun/app. Kept working, not extended.
 
 Flow: copy the session prompt into the AI chat -> copy the AI's @@ACTIONS block ->
 Shotgun shows it, you approve, it runs -> results land on your clipboard -> paste
-them back into the chat. Run with:  python shotgun_app.py
+them back into the chat. Run it directly with:  python -m shotgun.tk_app
 """
 from __future__ import annotations
 
@@ -21,10 +21,10 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 from types import SimpleNamespace
 
-import shotgun_core as core
+from . import core
+from .app.config import ICON
 
-HERE = Path(__file__).resolve().parent
-TEMPLATE = HERE / "prompt_template.md"
+TEMPLATE = core.TEMPLATE
 CONFIG = Path.home() / ".shotgun_app.json"
 OLD_CONFIG = Path.home() / ".sidecar_app.json"      # read until the first save
 MODES = ["Ask every turn", "Auto-run read-only turns", "Auto-run everything"]   # stored in the config
@@ -77,7 +77,7 @@ class App:
         self.root = root
         root.title("Shotgun")
         try:
-            root.iconbitmap(default=str(Path(__file__).parent / "ui" / "shotgun.ico"))
+            root.iconbitmap(default=str(ICON))
         except tk.TclError:
             pass
         self.cfg = self._load_cfg()

@@ -29,8 +29,9 @@ AI chat ──@@ACTIONS block──▶ (copy) ──▶ Shotgun: preview → app
 4. Microsoft Office (Word, Excel, PowerPoint), if installed, is what the AI uses to recalculate formulas, export to PDF, convert legacy files and edit files you have open, by driving it through COM. Nothing else needs installing: LibreOffice is only a fallback for machines without Office.
 
 ## Use
+Double-click `shotgun.cmd`, or from the Shotgun folder:
 ```
-python shotgun_app.py
+python -m shotgun
 ```
 1. Click **Choose folder…** (or the workspace chip at the top) and pick a folder. The AI can only touch files inside it.
 2. Once: click **Copy agent instructions** in the sidebar and paste them into a saved agent's instructions in your AI (an "agent", "project" or "gem": reusable instructions every chat with it gets). They teach the AI the protocol, the rules and the available skills, and hold nothing specific to a folder or a machine.
@@ -95,15 +96,17 @@ When an output is too long for the chat, the results keep its start and end, and
 - **Untrusted content:** files the AI reads can contain text that tries to steer it. The approval step protects against that too.
 
 ## Files
-- `shotgun_app.py`: the window: pywebview plus the bridge between the page and the core
+- `shotgun/`: the Python package
+  - `core/`: parser, actions, backups and undo, results and prompts. No GUI, standard library only.
+  - `app/`: the window: pywebview plus the bridge between the page and the core
+  - `tk_app.py`: the basic Tkinter window, used when pywebview isn't installed
+  - `resources/prompt_template.md`: the AI's instructions. Edit it to change how the AI behaves.
 - `web/`: the page's source (React, built with Vite), using [Liquid Glass UI](https://liquidglass.onemorethink.dev) components. To change the interface you need Node.js: `cd web`, `npm ci`, then `npm run build`, which rewrites `ui/`.
 - `ui/`: the built page the app loads. Running Shotgun needs no Node.js. To see it in a browser with sample data, serve `ui/` (`python -m http.server -d ui`) and open `index.html?mock` (add `&pending`, `&results`, `&pictures`, `&theme=dark`).
-- `shotgun_app_tk.py`: the basic Tkinter window, used when pywebview isn't installed
-- `shotgun_core.py`: parser, actions, snapshots and results (no GUI; tested by `test_core.py`)
-- `prompt_template.md`: the session prompt. Edit it to change how the AI behaves.
-- `get_skills.ps1`, `requirements-optional.txt`: optional setup
+- `tests/`: the tests. `tools/`: the icon generator.
+- `setup.cmd`, `shotgun.cmd`, `get_skills.ps1`, `requirements-optional.txt`: setup and launching
 
-Run the tests: `python -m unittest test_core test_app -v`
+Run the tests: `python -m unittest discover tests -v`
 
 ## License
 Proprietary: all rights reserved. See [LICENSE](LICENSE), which also lists the third-party components and their licenses.

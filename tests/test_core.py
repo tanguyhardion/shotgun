@@ -1,4 +1,4 @@
-"""Tests for shotgun_core. Run: python -m unittest test_core -v"""
+"""Tests for shotgun.core. Run from the repository root: python -m unittest discover tests -v"""
 import shutil
 import tempfile
 import unittest
@@ -8,7 +8,8 @@ from unittest import mock
 
 import json
 import re
-import shotgun_core as core
+from shotgun import core
+from shotgun.core import git as core_git, skills
 
 
 def block(*lines):
@@ -29,6 +30,13 @@ class Base(unittest.TestCase):
         self.turn += 1
         text, rec, ok = self.runner.run_turn(core.parse(block(*lines)), self.turn)
         return text, ok
+
+
+class ProtocolTests(unittest.TestCase):
+    def test_every_action_has_a_handler(self):
+        # run_turn finds handlers by name: an action the parser accepts needs a do_<kind> method
+        missing = [k for k in core.ALL_ACTIONS if not callable(getattr(core.Runner, "do_" + k.lower(), None))]
+        self.assertEqual(missing, [])
 
 
 class ParseTests(unittest.TestCase):
@@ -262,15 +270,15 @@ class ScriptTests(Base):
 class SkillAndPromptTests(Base):
     def setUp(self):
         super().setUp()
-        self.old = core.SKILLS_DIR
-        core.SKILLS_DIR = self.dir.parent / (self.dir.name + "_skills")
-        (core.SKILLS_DIR / "docx" / "scripts").mkdir(parents=True)
-        (core.SKILLS_DIR / "docx" / "SKILL.md").write_text("---\nname: docx\ndescription: Word files\n---\nUse pandoc.")
-        (core.SKILLS_DIR / "docx" / "scripts" / "x.py").write_text("")
+        self.old = skills.SKILLS_DIR
+        skills.SKILLS_DIR = self.dir.parent / (self.dir.name + "_skills")
+        (skills.SKILLS_DIR / "docx" / "scripts").mkdir(parents=True)
+        (skills.SKILLS_DIR / "docx" / "SKILL.md").write_text("---\nname: docx\ndescription: Word files\n---\nUse pandoc.")
+        (skills.SKILLS_DIR / "docx" / "scripts" / "x.py").write_text("")
 
     def tearDown(self):
-        shutil.rmtree(core.SKILLS_DIR, ignore_errors=True)
-        core.SKILLS_DIR = self.old
+        shutil.rmtree(skills.SKILLS_DIR, ignore_errors=True)
+        skills.SKILLS_DIR = self.old
         super().tearDown()
 
     def test_skill(self):
@@ -285,7 +293,7 @@ class SkillAndPromptTests(Base):
         self.assertFalse(ok)
 
     def test_prompt(self):
-        p = core.build_session_prompt(self.ws, Path(__file__).parent / "prompt_template.md")
+        p = core.build_session_prompt(self.ws, core.TEMPLATE)
         self.assertTrue(p.startswith(core.MARKER))
         self.assertNotIn("{{", p)
         self.assertIn("- docx: Word files", p)
@@ -293,7 +301,7 @@ class SkillAndPromptTests(Base):
         self.assertIn(f"Workspace folder: {self.ws.root}", p)
 
     def test_instructions_and_session(self):
-        tpl = Path(__file__).parent / "prompt_template.md"
+        tpl = core.TEMPLATE
         text, version = core.build_instructions(tpl)
         self.assertTrue(text.startswith(core.MARKER))
         self.assertNotIn("{{", text)
@@ -319,7 +327,7 @@ class SkillAndPromptTests(Base):
         self.assertIn("## Office through COM", text)
         self.assertNotIn("Microsoft Office (COM): ", text)
         # the version follows the template
-        alt = core.SKILLS_DIR / "tpl.md"
+        alt = skills.SKILLS_DIR / "tpl.md"
         alt.write_text(tpl.read_text("utf-8") + "\nOne more rule.\n", "utf-8")
         self.assertNotEqual(core.build_instructions(alt)[1], version)
 
@@ -606,7 +614,7 @@ class Tier3Tests(Base):
         self.run_block('@@EDIT path="a.txt"', "@@OLD", "one", "@@NEW", "uno", "@@END",
                        '@@WRITE path="n/new.md"', "fresh", "@@END", '@@DELETE path="gone.txt"')
         self.run_block("@@PY", "open('a.txt', 'a').write('dos\\n')", "@@END")
-        with mock.patch.object(core, "in_git_repo", return_value=False):
+        with mock.patch.object(core_git, "in_git_repo", return_value=False):
             text, ok = self.run_block("@@DIFF")
         self.assertTrue(ok, text)
         self.assertIn("since the start of this chat (from Shotgun's backups)", text)
@@ -617,7 +625,7 @@ class Tier3Tests(Base):
         self.assertIn("+uno", text)
         self.assertIn("+dos", text)
         self.assertIn("+fresh", text)
-        with mock.patch.object(core, "in_git_repo", return_value=False):
+        with mock.patch.object(core_git, "in_git_repo", return_value=False):
             text, ok = self.run_block('@@DIFF since=2')
             self.assertNotIn("+uno", text)
             self.assertIn("+dos", text)
@@ -627,7 +635,7 @@ class Tier3Tests(Base):
         while self.ws._state().get("turn", 0) < self.turn:
             self.ws.next_turn()
         self.ws.mark_chat_start()
-        with mock.patch.object(core, "in_git_repo", return_value=False):
+        with mock.patch.object(core_git, "in_git_repo", return_value=False):
             text, ok = self.run_block("@@DIFF")
         self.assertIn(": none", text)
 
@@ -640,7 +648,7 @@ class GitTests(Base):
                        check=True, capture_output=True)
 
     def test_no_repo(self):
-        with mock.patch.object(core, "in_git_repo", return_value=False):
+        with mock.patch.object(core_git, "in_git_repo", return_value=False):
             self.assertEqual(core.git_section(self.ws), "")
 
     def test_section_and_diff(self):
@@ -667,7 +675,7 @@ class GitTests(Base):
         self.assertRegex(text, r"\+.*New title")
         text, ok = self.run_block('@@DIFF since="chat"')
         self.assertIn("from Shotgun's backups", text)
-        _, version = core.build_instructions(core.Path(core.__file__).parent / "prompt_template.md")
+        _, version = core.build_instructions(core.TEMPLATE)
         self.assertIn("## Git", core.build_session_header(self.ws, version))
 
     def test_empty_repo(self):

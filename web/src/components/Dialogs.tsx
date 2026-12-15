@@ -6,7 +6,7 @@ import {
   GlassDialog, GlassDialogContent, GlassDialogDescription, GlassDialogFooter, GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog'
 
-import { useStore, type ModalRequest } from './store'
+import { useStore, type ModalRequest } from '@/state/store'
 
 export function Dialogs() {
   const { modal } = useStore()

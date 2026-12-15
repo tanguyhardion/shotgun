@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-OUT = Path(__file__).parent / "web" / "public"
+OUT = Path(__file__).resolve().parent.parent / "web" / "public"
 
 # the design, on a 64 x 64 canvas
 TILE_RADIUS = 15

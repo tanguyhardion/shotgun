@@ -38,5 +38,5 @@ export const Icon = ({ name, className = '' }: { name: IconName; className?: str
   <svg className={`ico ${className}`} viewBox="0 0 24 24" aria-hidden="true">{PATHS[name]}</svg>
 )
 
-// the app icon; make_icon.py draws it
+// the app icon; tools/make_icon.py draws it
 export const Mark = () => <img className="brand-mark" src="./shotgun.svg" alt="" />

@@ -6,7 +6,7 @@ import './app.css'
 import { createRoot } from 'react-dom/client'
 
 import { App } from './App'
-import { boot, receive, type Api } from './store'
+import { boot, receive, type Api } from '@/state/store'
 
 declare global {
   interface Window {
@@ -19,5 +19,5 @@ window.shotgun = { receive }
 createRoot(document.getElementById('root')!).render(<App />)
 
 if (window.pywebview?.api?.init) void boot(window.pywebview.api)
-else if (location.search.includes('mock')) void import('./mock').then((m) => boot(m.api))
+else if (location.search.includes('mock')) void import('@/mock/mock').then((m) => boot(m.api))
 else window.addEventListener('pywebviewready', () => void boot(window.pywebview!.api!))

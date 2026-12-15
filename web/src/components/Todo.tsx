@@ -1,6 +1,6 @@
 // The AI's task list (@@TODO): in the sidebar, and as the preview of a TODO action.
 import { Icon } from './icons'
-import type { TodoItem } from './store'
+import type { TodoItem } from '@/state/store'
 
 const ICON = { todo: 'circle', doing: 'dot', done: 'check' } as const
 const SAY = { todo: 'To do', doing: 'In progress', done: 'Done' }
