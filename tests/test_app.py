@@ -218,3 +218,34 @@ class ChatWindowTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunAnswersTest(unittest.TestCase):
+    """Api.run: the page's answers reach the actions; None means the user skipped the question."""
+
+    def setUp(self):
+        a = self.api = app.Api.__new__(app.Api)
+        a._lock, a._busy, a._settings, a._pictures = mock.MagicMock(), False, None, []
+        a._ws = mock.MagicMock()
+        a._ws.next_turn.return_value = 1
+        a._emit = a._status = mock.MagicMock()
+        ask = '@@ASK question="{}"\n- a\n- b\n@@END\n'
+        a._pending = core.parse("@@ACTIONS\n" + ask.format("One?") + ask.format("Two?") + "@@DONE")
+        self.ran = []
+        runner = mock.MagicMock()
+        runner.return_value.run_turn.side_effect = lambda acts, turn, progress: self.ran.extend(acts) or ("x", None, True)
+        sync = mock.MagicMock(side_effect=lambda target, daemon: mock.MagicMock(start=target))
+        patches = [mock.patch.object(app.api.core, "Runner", runner), mock.patch.object(app.api.threading, "Thread", sync)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        a._todo = a._send_procs = a._copy = a._hand_back = mock.MagicMock()
+
+    def test_needs_every_question_answered_or_skipped(self):
+        self.assertFalse(self.api.run({0: "a"}))
+        self.assertFalse(self.api.run({0: "a", 1: "  "}))
+        self.assertEqual(self.ran, [])
+
+    def test_skipped_question(self):
+        self.assertTrue(self.api.run({"0": "b", "1": None}))
+        self.assertEqual([(x.answer, x.skipped) for x in self.ran], [("b", False), (None, True)])

@@ -46,6 +46,9 @@ class ConversationActions:
         return True, "saved. " + format_todo({"goal": goal, "items": items}) + note
 
     def do_ask(self, a, rec):
+        if a.skipped:
+            return True, ("The user skipped this question and gave no answer. Go on without it: make a "
+                          "sensible choice and say what you assumed. Don't ask it again unless you can't go on.")
         if a.answer is None or not a.answer.strip():
             return False, ("the user didn't answer (this Shotgun window can't show questions): "
                            "ask it in your reply instead")

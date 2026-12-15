@@ -28,6 +28,12 @@ function onKey(e: KeyboardEvent) {
     cmd.pick(s.sel, a.options[+e.key - 1])
     return
   }
+  // S skips a question, or takes the skip back
+  if (a?.kind === 'ASK' && !s.running && e.key.toLowerCase() === 's') {
+    e.preventDefault()
+    cmd.skip(s.sel)
+    return
+  }
   const to = e.key === 'ArrowDown' || e.key === 'j' ? s.sel + 1
     : e.key === 'ArrowUp' || e.key === 'k' ? s.sel - 1
     : e.key === 'Home' ? 0
@@ -59,8 +65,8 @@ export function App() {
       </div>
       <Dialogs />
       <Help />
-      {/* Shotgun toasts often, so the page does not lean in for each one. */}
-      <GlassToaster side="bottom" align="end" gather={false} offset={40} />
+      {/* Each toast gathers the page towards it as it arrives (the glass gather effect). */}
+      <GlassToaster side="bottom" align="end" offset={40} />
     </>
   )
 }

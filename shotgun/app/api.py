@@ -286,13 +286,15 @@ class Api(ChatWindow, Delivery, ContextCopies):
 
     # ---- turns
     def run(self, answers: dict | None = None):
-        """answers: {action index: text}, the user's answers to ASK and notes on a PLAN."""
-        answers = {int(k): str(v) for k, v in (answers or {}).items()}
+        """answers: {action index: text}, the user's answers to ASK and notes on a PLAN; None for a
+        question the user skipped."""
+        answers = {int(k): None if v is None else str(v) for k, v in (answers or {}).items()}
+        skipped = {i for i, v in answers.items() if v is None}
         with self._lock:
             if not self._pending or self._busy or not self._need_ws():
                 return False
             missing = [i + 1 for i, a in enumerate(self._pending)
-                       if a.kind == "ASK" and not answers.get(i, "").strip()]
+                       if a.kind == "ASK" and i not in skipped and not (answers.get(i) or "").strip()]
             if missing:
                 self._status(f"Answer question {', '.join(map(str, missing))} first.", "error")
                 return False
@@ -300,6 +302,7 @@ class Api(ChatWindow, Delivery, ContextCopies):
             for i, a in enumerate(actions):
                 if a.kind in core.INTERACTIVE:
                     a.answer = answers.get(i)
+                    a.skipped = a.kind == "ASK" and i in skipped
             self._busy = True
         turn = self._ws.next_turn()
         self._emit("running", {"turn": turn})

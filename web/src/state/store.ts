@@ -101,15 +101,16 @@ export const isInteractive = (a: Action) => a.kind === 'ASK' || a.kind === 'PLAN
 
 /** The answer as the AI reads it: the options picked, then the user's own words. */
 export function answerText(a: Action, ans?: Answer) {
-  if (!ans) return ''
+  if (!ans || ans.skipped) return ''
   const other = ans.other.trim()
   if (a.kind === 'PLAN') return other
   return a.multi ? [...ans.picked, ...(other ? [other] : [])].join('; ') : other || ans.picked[0] || ''
 }
 
-/** Indexes of the pending block's questions that have no answer yet. */
+/** Indexes of the pending block's questions that are neither answered nor skipped. */
 export const unanswered = (s: State = state) =>
-  (s.pending?.actions ?? []).flatMap((a, i) => (a.kind === 'ASK' && !answerText(a, s.answers[i]) ? [i] : []))
+  (s.pending?.actions ?? []).flatMap((a, i) =>
+    (a.kind === 'ASK' && !s.answers[i]?.skipped && !answerText(a, s.answers[i]) ? [i] : []))
 
 /* ------------------------------------------------------------------ commands */
 const ask = (request: Omit<ModalRequest, 'resolve'>) =>
@@ -174,16 +175,25 @@ export const cmd = {
     const missing = unanswered()
     if (missing.length) {
       set({ sel: missing[0] })
-      toast(missing.length === 1 ? 'Answer the question first' : 'Answer the questions first')
+      toast(missing.length === 1 ? 'Answer or skip the question first' : 'Answer or skip the questions first')
       return
     }
-    const answers: Record<number, string> = {}
-    state.pending.actions.forEach((a, i) => { if (isInteractive(a)) answers[i] = answerText(a, state.answers[i]) })
+    const answers: Record<number, string | null> = {}
+    state.pending.actions.forEach((a, i) => {
+      if (isInteractive(a)) answers[i] = a.kind === 'ASK' && state.answers[i]?.skipped ? null : answerText(a, state.answers[i])
+    })
     await api.run(answers)
   },
+  /** Changes an answer; answering a skipped question un-skips it. */
   answer(i: number, patch: Partial<Answer>) {
     const cur = state.answers[i] ?? { picked: [], other: '' }
-    set({ answers: { ...state.answers, [i]: { ...cur, ...patch } } })
+    set({ answers: { ...state.answers, [i]: { ...cur, skipped: false, ...patch } } })
+  },
+  /** ASK: skips the question (the AI goes on without an answer), or takes the skip back. */
+  skip(i: number) {
+    const a = state.pending?.actions[i]
+    if (!a || a.kind !== 'ASK' || state.running) return
+    cmd.answer(i, { skipped: !state.answers[i]?.skipped })
   },
   /** ASK: picks an option (single choice) or ticks it on and off (multi=true). */
   pick(i: number, option: string) {

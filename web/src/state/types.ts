@@ -18,7 +18,8 @@ export type Action = {
   multi?: boolean
 }
 /** The user's side of an ASK (options picked, own answer) or a PLAN (a note on approving). */
-export type Answer = { picked: string[]; other: string }
+/** skipped: the user chose not to answer an ASK (picking or typing an answer undoes it). */
+export type Answer = { picked: string[]; other: string; skipped?: boolean }
 export type Proc = { id: string; label: string; running: boolean; status: string }
 export type Picture = { name: string; path: string }
 export type Output = { title: string; kind: string; ok: boolean; turn?: number; text: string; time: string; pictures?: Picture[] }
@@ -39,7 +40,8 @@ export type Api = {
   open_workspace(): Promise<unknown>
   read_clipboard(): Promise<unknown>
   load_text(text: string): Promise<unknown>
-  run(answers?: Record<number, string>): Promise<unknown>
+  /** null for a question the user skipped. */
+  run(answers?: Record<number, string | null>): Promise<unknown>
   stop_process(id: string): Promise<unknown>
   reject(feedback: string): Promise<unknown>
   undo(): Promise<unknown>

@@ -20,6 +20,7 @@ class Action:
     edits: list = field(default_factory=list)   # [(old, new), ...]
     line: int = 0
     answer: str | None = None   # ASK: the user's answer; PLAN: the user's note on approving (set before the turn runs)
+    skipped: bool = False       # ASK: the user chose not to answer
 
     @property
     def options(self) -> list[str]:

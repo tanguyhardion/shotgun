@@ -40,7 +40,8 @@ export function Help() {
               <li><b>Auto read-only:</b> turns that only read files run on their own.</li>
               <li><b>Auto all:</b> everything runs as soon as it's copied, scripts included. Only if you trust the task.</li>
             </ul>
-            <p>Questions (<code>@@ASK</code>) and plans (<code>@@PLAN</code>) always wait for you, whatever the mode.</p>
+            <p>Questions (<code>@@ASK</code>) and plans (<code>@@PLAN</code>) always wait for you, whatever the mode. Pick an option (<kbd>1</kbd>–<kbd>8</kbd>) or type an answer;
+              or <b>Skip question</b> (<kbd>S</kbd>) and the AI goes on without it, saying what it assumed.</p>
 
             <h3>Chat window (sidebar)</h3>
             <p><b>Open chat</b> shows your AI chat (your company's LibreChat, say) in a Shotgun window. Give its address the

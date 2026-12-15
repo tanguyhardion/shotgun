@@ -422,6 +422,12 @@ class AskAndPlanTests(Base):
         text, ok = self.run_block(*self.ASK)
         self.assertFalse(ok)
         self.assertIn("ask it in your reply instead", text)
+        # skipped: not a failure, and the AI goes on without it
+        acts = core.parse(block(*self.ASK))
+        acts[0].skipped = True
+        text, _, ok = self.runner.run_turn(acts, 2)
+        self.assertTrue(ok)
+        self.assertIn("[1] ASK  Which template?  -> ok\nThe user skipped this question", text)
 
     def test_plan(self):
         plan = ['@@PLAN title="Restructure"', "1. move files", "2. fix imports", "@@END"]

@@ -2,6 +2,7 @@
 import { useEffect, useRef } from 'react'
 
 import { GlassButton, GlassSlideToConfirm } from '@/components/liquid-glass'
+import { Checkbox } from '@/components/liquid-glass/controls/Checkbox'
 
 import { Icon, type IconName } from '@/components/icons'
 import { TodoList, parseTodo } from '@/components/Todo'
@@ -60,7 +61,7 @@ export function Review() {
           {change > 0 && <span className="pill change"><i />{plural(change, 'file change')}</span>}
           {risky > 0 && <span className="pill risky"><i />{risky} script/delete</span>}
           {fail > 0 && <span className="pill fail"><Icon name="alert" />{fail} will fail</span>}
-          {open > 0 && !running && <span className="pill ask"><Icon name="help" />{open} to answer</span>}
+          {open > 0 && !running && <span className="pill answer"><Icon name="help" />{open} to answer</span>}
         </div>
       </header>
 
@@ -74,7 +75,8 @@ export function Review() {
                 <span className={`kind ${a.group}`}>{a.kind}</span>
                 <span className="act-target" title={a.label}>{a.target || '.'}</span>
                 <span className="act-stats">
-                  {a.kind === 'ASK' ? (answerText(a, answers[i]) ? <span className="a">answered</span> : <span className="q">to answer</span>)
+                  {a.kind === 'ASK' ? (answers[i]?.skipped ? <span className="s">skipped</span>
+                    : answerText(a, answers[i]) ? <span className="a">answered</span> : <span className="q">to answer</span>)
                     : <Stats stats={a.stats} />}
                 </span>
                 {a.fails && <span className="act-warn"><Icon name="alert" />Will fail as written</span>}
@@ -90,7 +92,7 @@ export function Review() {
           <span className="running-note"><span className="spinner" />Running. Results go to your clipboard when it's done.</span>
         ) : open > 0 ? (
           <GlassButton size="lg" disabled icon={<Icon name="help" />} iconPosition="start">
-            {open === 1 ? 'Answer the question to go on' : `Answer ${open} questions to go on`}
+            {open === 1 ? 'Answer or skip the question to go on' : `Answer or skip ${open} questions to go on`}
           </GlassButton>
         ) : risky > 0 ? (
           // scripts and deletes: a stray click must not run them
@@ -108,6 +110,7 @@ export function Review() {
         <span className="actionbar-hint">
           <kbd>Ctrl</kbd> <kbd>Enter</kbd> {plan ? 'approves' : asks ? 'sends' : 'runs'}.{' '}
           {current?.kind === 'ASK' && current.options?.length ? <><kbd>1</kbd>–<kbd>{Math.min(current.options.length, 8)}</kbd> pick. </> : null}
+          {current?.kind === 'ASK' ? <><kbd>S</kbd> skips. </> : null}
           <kbd>↑</kbd> <kbd>↓</kbd> step through.
         </span>
       </div>
@@ -149,23 +152,31 @@ const TodoPreview = ({ body }: { body: string }) => (
 
 /** A question from the AI: an option per button, and a box for the user's own answer. */
 function Ask({ a, i }: { a: Action; i: number }) {
-  const { answers, running } = useStore()
+  const { answers, running, theme } = useStore()
   const ans = answers[i] ?? { picked: [], other: '' }
   const opts = a.options ?? []
   return (
-    <div className="ask">
+    <div className="ask" data-skipped={ans.skipped || undefined}>
       <p className="ask-q">{a.question}</p>
+      {ans.skipped && (
+        <div className="notice ask-skipped"><Icon name="skip" /><div>Skipped. The AI goes on without your answer and says what it assumed. Pick an option or type an answer to answer after all.</div></div>
+      )}
       {opts.length > 0 && (
-        <div className="ask-opts" role={a.multi ? 'group' : 'radiogroup'} aria-label={a.question}>
+        <div className="ask-opts" role="group" aria-label={a.question}>
           {opts.map((o, k) => {
             const on = ans.picked.includes(o)
+            // The row picks too; the glass box handles its own clicks and keys, so they stop there.
             return (
-              <button key={k} type="button" className="ask-opt" disabled={running}
-                role={a.multi ? 'checkbox' : 'radio'} aria-checked={on} onClick={() => cmd.pick(i, o)}>
+              <div key={k} className="ask-opt" data-on={on || undefined} aria-disabled={running || undefined}
+                onClick={() => !running && cmd.pick(i, o)}>
                 <span className="ask-key">{k + 1}</span>
-                <span className="ask-box">{on && <Icon name="check" />}</span>
+                <span className="ask-box" onClick={(e) => e.stopPropagation()}>
+                  <Checkbox key={theme} label="" size="sm" checked={on} disabled={running}
+                    shape={a.multi ? 'rounded' : 'circle'} color={theme === 'dark' ? '#6e80dc' : '#232c5c'}
+                    onChange={(next) => next !== on && cmd.pick(i, o)} />
+                </span>
                 <span className="ask-text">{o}</span>
-              </button>
+              </div>
             )
           })}
         </div>
@@ -176,7 +187,13 @@ function Ask({ a, i }: { a: Action; i: number }) {
           placeholder={a.multi ? 'Optional' : 'Type an answer…'}
           onChange={(e) => cmd.answer(i, a.multi ? { other: e.target.value } : { other: e.target.value, picked: e.target.value.trim() ? [] : ans.picked })} />
       </label>
-      {a.multi && <p className="ask-hint">Pick as many as apply.</p>}
+      <div className="ask-foot">
+        {a.multi ? <p className="ask-hint">Pick as many as apply.</p> : <span />}
+        <GlassButton size="sm" disabled={running} icon={<Icon name={ans.skipped ? 'undo' : 'skip'} />} iconPosition="start"
+          onClick={() => cmd.skip(i)}>
+          {ans.skipped ? 'Answer instead' : 'Skip question'}
+        </GlassButton>
+      </div>
     </div>
   )
 }

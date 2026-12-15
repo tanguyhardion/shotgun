@@ -73,7 +73,7 @@ import http.server; http.server.test(port=8000, bind="127.0.0.1")
 report_2025.docx
 report_2024.docx
 @@END
-  Asks the user, with one button per line (up to 8; leave the body empty for a free answer). The user can always type their own answer instead; multi=true lets them pick several. The answer comes back as the result. Ask only what you can't find out yourself; several ASKs in one block are fine, and read-only actions can go with them.
+  Asks the user, with one button per line (up to 8; leave the body empty for a free answer). The user can always type their own answer instead; multi=true lets them pick several. The answer comes back as the result. The user may also skip a question: then go on without the answer, make a sensible choice and say what you assumed. Ask only what you can't find out yourself; several ASKs in one block are fine, and read-only actions can go with them.
 
 @@PLAN title="Move the report to the new template"
 1. ...
