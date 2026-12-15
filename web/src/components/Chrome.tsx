@@ -209,6 +209,7 @@ export function StatusBar() {
       <span className={`status-dot ${status.kind}`} />
       <span className="status-msg" role="status">{status.msg}</span>
       {status.kind === 'busy' && <div className="status-progress"><span /></div>}
+      <span className="status-credit">Made by Tanguy Hardion</span>
     </footer>
   )
 }

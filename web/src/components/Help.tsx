@@ -13,7 +13,7 @@ export function Help() {
         <div className="dialog-body">
           <GlassDialogTitle>How Shotgun works</GlassDialogTitle>
           <GlassDialogDescription>
-            Shotgun lets an AI you only use in a web browser (ChatGPT, Claude, Gemini…) work on files on this PC,
+            Shotgun lets an AI you only use in a web browser work on files on this PC,
             the way a coding agent would. You stay in between: you see everything before it runs.
           </GlassDialogDescription>
           <div className="help-scroll">

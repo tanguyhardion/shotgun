@@ -10,3 +10,5 @@ This agent works on files on your Windows PC (Word, Excel, PowerPoint, PDF, code
 If the AI says its instructions are out of date, tell whoever set up this agent.
 
 Questions? Click **?** at the top right of Shotgun.
+
+*Made by Tanguy Hardion*

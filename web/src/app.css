@@ -123,6 +123,7 @@
   .status-dot.ok { background: var(--ok); }
   .status-dot.error { background: var(--bad); }
   .status-msg { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status-credit { flex: none; margin-left: 8px; color: var(--ink-3); white-space: nowrap; }
   .status-progress { width: 140px; height: 3px; border-radius: 3px; background: var(--muted); overflow: hidden; position: relative; }
   .status-progress span { position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: 3px; background: var(--brand); animation: slide 1.1s ease-in-out infinite; }
 
@@ -333,7 +334,7 @@
     .sidebar { border-right: 0; border-top: 1px solid var(--line); overflow-y: auto; }
     .sidebar::before, .statusbar::before { display: none; }
     .side-section.grow, .side-section.todo-section { flex: none; }
-    .brand span { display: none; }
+    .brand span, .status-credit { display: none; }
     .view:not(.view-center) { overflow-y: auto; }
     .split { flex: 1 0 340px; }
   }
