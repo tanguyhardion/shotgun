@@ -1,0 +1,188 @@
+// Shotgun's chat window: this runs inside the chat site's page (any site; LibreChat, ChatGPT, Claude
+// and Gemini get their known selectors first). It finds the AI's @@ACTIONS block as an answer finishes
+// and offers it to Shotgun (window.pywebview.api.offer, the only call this window has), and types
+// Shotgun's results into the message box (window.__shotgun.reply, called from Python).
+//
+// Only blocks from answers that finish while it watches: a block counts once the page is "armed" (the
+// user sent a message, or a block was seen streaming in), it is the last block on the page, it ends
+// with @@DONE, its text has been still for a moment and the site no longer shows a Stop button. Blocks
+// already in the chat (history, chats switched to, older messages loaded by scrolling) are marked seen.
+(() => {
+  if (window.__shotgun) return
+  const POLL = 400, QUIET = 1200, ARM_KEEP = 15000
+
+  const KNOWN = {
+    box: ['#prompt-textarea', '[data-testid="text-input"]', 'div.ProseMirror[contenteditable="true"]',
+          'rich-textarea [contenteditable="true"]'],
+    send: ['[data-testid="send-button"]', '#send-button', 'button[aria-label="Send message"]',
+           'button[aria-label="Send Message"]', 'button[aria-label="Send prompt"]'],
+    stop: ['[data-testid="stop-generation-button"]', '[data-testid="stop-button"]',
+           'button[aria-label="Stop generating"]', 'button[aria-label="Stop streaming"]',
+           'button[aria-label="Stop response"]'],
+    user: ['.user-turn', '[data-message-author-role="user"]', '[data-testid="user-message"]', 'user-query'],
+  }
+  const STOP_WORDS = /\b(stop|arr[eê]ter|abbrechen|detener|interrompi)/i
+  const SEND_WORDS = /\b(send|submit|envoyer|senden|enviar|invia)/i
+
+  const S = window.__shotgun = {
+    seen: new Set(), armedAt: 0, href: location.href,
+    last: null,         // {el, text, changed}: the last block on the page as seen at the previous poll
+    reply,
+  }
+
+  // ---- the page
+  const visible = (el) => {
+    if (!el || !el.isConnected) return false
+    const r = el.getBoundingClientRect()
+    return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'
+  }
+  const first = (sels) => {
+    for (const s of sels) for (const el of document.querySelectorAll(s)) if (visible(el)) return el
+    return null
+  }
+  const words = (el) => [el.getAttribute('aria-label'), el.getAttribute('title'), el.dataset.testid, el.id].join(' ')
+  const editable = (el) => el.matches('textarea, [contenteditable="true"], [contenteditable=""]') && !el.closest('[aria-hidden="true"]')
+
+  function box() {
+    const known = first(KNOWN.box)
+    if (known && editable(known)) return known
+    let best = null, bottom = -1
+    for (const el of document.querySelectorAll('textarea, [contenteditable="true"], [contenteditable=""]')) {
+      if (!visible(el) || el.disabled || el.readOnly || (el.parentElement && el.parentElement.closest('[contenteditable="true"]'))) continue
+      const r = el.getBoundingClientRect()
+      if (r.width < 120) continue
+      if (r.bottom > bottom) { best = el; bottom = r.bottom }
+    }
+    return best
+  }
+
+  function generating() {
+    if (first(KNOWN.stop)) return true
+    for (const b of document.querySelectorAll('button')) {
+      if (visible(b) && STOP_WORDS.test(words(b)) && !/stop (sharing|recording|reading)/i.test(words(b))) return true
+    }
+    return false
+  }
+
+  function sendButton(el) {
+    const known = first(KNOWN.send)
+    if (known) return known
+    const form = el && el.closest('form')
+    const scope = form || document
+    for (const b of scope.querySelectorAll('button')) {
+      if (visible(b) && (b.type === 'submit' && form || SEND_WORDS.test(words(b)))) return b
+    }
+    return null
+  }
+
+  const inUser = (el) => KNOWN.user.some((s) => el.closest(s))
+
+  /** The @@ACTIONS code blocks on the page, in page order, with their text exactly as written. */
+  function blocks() {
+    const out = []
+    for (const el of document.querySelectorAll('pre, code')) {
+      const tc = el.textContent || ''
+      if (!tc.trimStart().startsWith('@@ACTIONS')) continue
+      if (el.tagName === 'PRE' && el.querySelector('code')) continue      // its <code> is the block
+      if (inUser(el) || el.closest('[contenteditable], textarea')) continue
+      // some sites draw each line as its own element, with no newline characters in the text
+      const text = tc.includes('\n') ? tc : (el.innerText || tc)
+      out.push({ el, text: text.replace(/ /g, ' ') })
+    }
+    return out
+  }
+  const done = (text) => /(^|\n)@@DONE[ \t]*\s*$/.test(text)
+  const key = (text) => {
+    let h = 2166136261
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619)
+    return (h >>> 0).toString(36) + ':' + text.length
+  }
+
+  // ---- arming: a message was sent from this page
+  const arm = () => { S.armedAt = Date.now() }
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && e.target instanceof Element && editable(e.target)) arm()
+  }, true)
+  addEventListener('click', (e) => {
+    const b = e.target instanceof Element && e.target.closest('button')
+    if (b && (b.type === 'submit' || SEND_WORDS.test(words(b)) || first(KNOWN.send) === b)) arm()
+  }, true)
+  addEventListener('submit', arm, true)
+
+  // ---- the watch
+  function tick() {
+    const now = Date.now()
+    if (location.href !== S.href) {           // another chat: start over, unless this is a new chat
+      const was = new URL(S.href).pathname     // getting its address after its first message (/ -> /c/id)
+      const fresh = /^\/?$|\/new\/?$/.test(was) || location.pathname.startsWith(was.replace(/\/?$/, '/'))
+      if (!fresh || now - S.armedAt > ARM_KEEP) S.armedAt = 0
+      S.href = location.href
+      S.last = null
+    }
+    const all = blocks()
+    const cur = all[all.length - 1]
+    if (!cur) { S.last = null; return }
+    const k = key(cur.text)
+    const prev = S.last
+    if (!prev || prev.el !== cur.el || prev.text !== cur.text) {
+      // a block that grows, or shows up unfinished, is an answer being written right now
+      if ((prev && prev.el === cur.el) || !done(cur.text)) { if (!S.seen.has(k)) arm() }
+      S.last = { el: cur.el, text: cur.text, changed: now }
+      return
+    }
+    if (S.seen.has(k) || !done(cur.text) || now - prev.changed < QUIET || generating()) return
+    S.seen.add(k)
+    all.forEach((b) => S.seen.add(key(b.text)))
+    if (!S.armedAt) return                     // there before we looked: history
+    S.armedAt = 0
+    const api = window.pywebview && window.pywebview.api
+    if (api && api.offer) api.offer(cur.text)
+    else S.seen.delete(k)                      // the bridge isn't up yet: try again next poll
+  }
+  setInterval(() => { try { tick() } catch (e) { /* the page changed under us: next poll */ } }, POLL)
+
+  // ---- results back into the chat
+  function insert(el, text) {
+    el.focus()
+    if (el.tagName === 'TEXTAREA') {
+      const at = el.value.length
+      el.setSelectionRange(at, at)
+    } else {
+      const sel = getSelection(), r = document.createRange()
+      r.selectNodeContents(el)
+      r.collapse(false)
+      sel.removeAllRanges()
+      sel.addRange(r)
+    }
+    if (el.tagName !== 'TEXTAREA') {           // rich editors take a paste as a real one, line breaks included
+      const dt = new DataTransfer()
+      dt.setData('text/plain', text)
+      const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })
+      if (!el.dispatchEvent(ev)) return true    // the editor handled it
+    }
+    if (document.execCommand('insertText', false, text)) return true
+    if (el.tagName === 'TEXTAREA') {           // React keeps its own copy of the value: go through the setter
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
+      set.call(el, el.value + text)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      return true
+    }
+    return false
+  }
+
+  /** mode: "copy" (just put the cursor in the box), "paste", or "send". Answers what happened. */
+  function reply(text, mode) {
+    const el = box()
+    if (!el) return 'nobox'
+    if (mode === 'copy') { el.focus(); return 'focused' }
+    if (!insert(el, text)) return 'nobox'
+    if (mode !== 'send') return 'pasted'
+    setTimeout(() => {                         // let the site see the text and enable its Send button
+      arm()
+      const b = sendButton(el)
+      if (b && !b.disabled) b.click()
+      else el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }))
+    }, 400)
+    return 'sent'
+  }
+})()

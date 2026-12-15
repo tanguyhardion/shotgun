@@ -41,6 +41,12 @@ export function Help() {
             </ul>
             <p>Questions (<code>@@ASK</code>) and plans (<code>@@PLAN</code>) always wait for you, whatever the mode.</p>
 
+            <h3>Chat window (sidebar)</h3>
+            <p><b>Open chat</b> shows your AI chat (your company's LibreChat, say) in a Shotgun window. Give its address the
+              first time and sign in once. From then on, Shotgun picks up the AI's block as soon as its answer finishes, with
+              no copying, and puts the results in the chat's message box as <b>After a run</b> says. Blocks already in the chat
+              are never picked up: copy one by hand to run it again.</p>
+
             <h3>After a run (sidebar)</h3>
             <p><b>Copy</b> puts the results on the clipboard and switches back to the chat. <b>Paste</b> also pastes them into the
               message box. <b>Send</b> pastes and presses Enter for you: with Auto all, the loop runs hands-free.</p>

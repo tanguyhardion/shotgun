@@ -27,9 +27,11 @@ export type PickedFile = { path: string; name: string; inside: boolean; exists: 
 export type Theme = 'light' | 'dark'
 export type TodoItem = { text: string; state: 'todo' | 'doing' | 'done' }
 export type Todo = { goal: string; items: TodoItem[] }
+/** The chat window: the chat site's address, and whether the window is open. */
+export type Chat = { url: string; open: boolean }
 
 export type Api = {
-  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; watch: boolean; theme: Theme; todo?: Todo; procs?: Proc[] }>
+  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; watch: boolean; theme: Theme; todo?: Todo; procs?: Proc[]; chat?: Chat }>
   set_mode(mode: number): Promise<unknown>
   set_back(back: number): Promise<unknown>
   set_watch(watch: boolean): Promise<unknown>
@@ -49,6 +51,7 @@ export type Api = {
   copy_text(text: string): Promise<unknown>
   pick_files(): Promise<PickedFile[] | null>
   share_files(paths: string[]): Promise<unknown>
+  open_chat(url?: string): Promise<Chat & { need_url?: boolean; error?: string }>
 }
 
 export type ModalRequest = {
@@ -87,6 +90,7 @@ export type State = {
   answers: Record<number, Answer>
   /** Background processes the AI started (PS/PY background=true). */
   procs: Proc[]
+  chat: Chat
   status: { msg: string; kind: string }
   modal: ModalRequest | null
   /** The help dialog (the ? in the top bar). */
@@ -95,7 +99,7 @@ export type State = {
 
 let state: State = {
   ready: false, ws: null, view: 'idle', pending: null, block: 0, sel: 0, running: false, at: null,
-  history: [], shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], watch: true, mode: 0, back: 0, theme: 'light',   // as the page's CSS starts, until boot() applies the saved theme
+  history: [], shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], chat: { url: '', open: false }, watch: true, mode: 0, back: 0, theme: 'light',   // as the page's CSS starts, until boot() applies the saved theme
   status: { msg: 'Starting…', kind: 'idle' }, modal: null, help: false,
 }
 const listeners = new Set<() => void>()
@@ -138,7 +142,7 @@ export async function boot(bridge: Api) {
   const st = await api.init()
   applyTheme(st.theme)
   home({
-    ready: true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, watch: st.watch, todo: st.todo ?? state.todo, procs: st.procs ?? [],
+    ready: true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, watch: st.watch, todo: st.todo ?? state.todo, procs: st.procs ?? [], chat: st.chat ?? state.chat,
     status: {
       msg: st.workspace ? 'Ready. Copy the session to start a chat, or copy an @@ACTIONS block.'
                         : 'Choose a workspace folder to start.',
@@ -152,6 +156,7 @@ const handlers: Record<string, (d: never) => void> = {
   status: (d: { msg: string; kind: string }) => set({ status: d }),
   todo: (d: Todo) => set({ todo: d }),
   procs: (d: Proc[]) => set({ procs: d }),
+  chat: (d: Chat) => set({ chat: d }),
   need_workspace: () => { if (!state.ws) set({ view: 'setup' }) },
   // a question or a plan is what the user has to deal with first: show it
   pending: (d: { actions: Action[]; turn?: number }) =>
@@ -280,6 +285,23 @@ export const cmd = {
     cmd.answer(i, { picked: on ? cur.picked.filter((p) => p !== option) : [...cur.picked, option] })
   },
   stopProcess: (id: string) => void api.stop_process(id),
+  /** Opens the chat window (asking for the chat's address the first time), or brings it forward. */
+  async openChat(change = false) {
+    let url: string | undefined
+    if (change || !state.chat.url) {
+      const got = await ask({
+        title: 'Your chat site',
+        text: "The address of the AI chat you use, e.g. your company's LibreChat. It opens in a Shotgun window: sign in once, then Shotgun picks up the AI's action blocks as its answers finish, and puts the results in the message box.",
+        ok: change ? 'Save' : 'Open chat',
+        input: { placeholder: state.chat.url || 'https://chat.example.com' },
+      })
+      if (typeof got !== 'string' || !got.trim()) return
+      url = got.trim()
+    }
+    const res = await api.open_chat(url)
+    set({ chat: { url: res.url, open: res.open } })
+    if (res.error) toast(res.error)
+  },
   async reject() {
     if (!state.pending || state.running) return
     const plan = state.pending.actions.some((a) => a.kind === 'PLAN')

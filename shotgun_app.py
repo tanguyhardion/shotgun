@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from ctypes import wintypes
 from pathlib import Path
 
@@ -30,6 +31,8 @@ import shotgun_core as core
 HERE = Path(__file__).resolve().parent
 UI = HERE / "ui" / "index.html"
 ICON = HERE / "ui" / "shotgun.ico"
+CHAT_JS = HERE / "chat_watch.js"     # runs in the chat window's page
+WEBVIEW_DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Shotgun" / "WebView"   # the chat's login
 TEMPLATE = HERE / "prompt_template.md"
 CONFIG = Path.home() / ".shotgun_app.json"
 OLD_CONFIG = Path.home() / ".sidecar_app.json"      # read until the first save
@@ -357,6 +360,17 @@ def describe(ws: core.Workspace, a: core.Action) -> dict:
 
 # --------------------------------------------------------------------------- the bridge
 
+class ChatBridge:
+    """All the chat window's page can call (window.pywebview.api.* there): offer a block. It goes
+    through the same review as a copied one; the page can't run anything itself."""
+
+    def __init__(self, api: "Api"):
+        self._api = api
+
+    def offer(self, text: str):
+        self._api._from_chat(text)
+
+
 class Api:
     """Methods JavaScript calls (window.pywebview.api.*). Public attributes are exposed too, so
     everything that isn't a method for the page is private."""
@@ -374,7 +388,13 @@ class Api:
         self._hwnd = 0              # Shotgun's own window, set once it's shown
         self._return_to = 0         # the window a block was copied from (the AI chat), to go back to
         self._composer = Composer()  # that chat's message box, to paste into
-        self._block = (None, 0.0)   # the last block copied from a chat, and when its answer went back
+        self._block = (None, 0.0)   # the last block loaded, and when its answer went back
+        self._webview = None        # the pywebview module, set by main()
+        self._chat = None           # the chat window (open_chat), while it's open
+        self._chat_hwnd = 0
+        self._via_chat = False      # the pending block came from the chat window: answer there
+        self._exiting = False
+        self._out = ""              # the last text put on the clipboard
         self._last_clip = None
         self._procs = ""            # the background processes as last sent to the page
         self._ready = threading.Event()
@@ -424,6 +444,7 @@ class Api:
         """Put Shotgun output on the clipboard and show it in the results view."""
         self._clip.set(text)
         self._last_clip = _hash(text)
+        self._out = text
         self._emit("output", {"title": title, "kind": kind, "ok": ok, "turn": turn, "text": text,
                               "time": time.strftime("%H:%M")})
 
@@ -452,6 +473,10 @@ class Api:
     def _hand_back(self):
         """Shotgun's answer is on the clipboard: go back to the chat the block came from, ready
         for Ctrl+V. Without one (block pasted into Shotgun), come forward instead."""
+        if self._via_chat:
+            self._via_chat = False
+            if self._chat_reply():
+                return
         target, self._return_to = self._return_to, 0
         if not (target and self._focus.activate(target)):
             self._attention()
@@ -484,7 +509,8 @@ class Api:
         return {"workspace": self._ws_info(), "mode": MODES.index(mode) if mode in MODES else 0,
                 "back": BACK.index(back) if back in BACK else 0,
                 "watch": self._cfg.get("watch", True), "theme": self._theme(),
-                "themePref": self._cfg.get("theme", "system"), "todo": self._todo(), "procs": self._proc_list()}
+                "themePref": self._cfg.get("theme", "system"), "todo": self._todo(), "procs": self._proc_list(),
+                "chat": self._chat_info()}
 
     def _todo(self):
         return core.load_todo(self._ws) if self._ws else {"goal": "", "items": []}
@@ -525,6 +551,8 @@ class Api:
         self._cfg["theme"] = theme
         self._save_cfg()
         titlebar(self._window, self._theme())
+        if self._chat is not None:
+            titlebar(self._chat, self._theme())
         return self._theme()
 
     # ---- workspace
@@ -569,20 +597,138 @@ class Api:
             if force:
                 self._status("No @@ACTIONS block on the clipboard.", "idle")
             return
-        block, handed = self._block
-        if h == block and not force and time.monotonic() - handed < 30:
-            return      # the same block again just after its answer went back: the chat's copy button, pressed again
+        if self._repeat(text) and not force:
+            return
         fg = self._focus.current()               # where it was copied: the AI chat, unless it's us
+        if fg and fg == self._chat_hwnd and self._chat is not None:
+            self._from_chat(text, check=False)   # copied in Shotgun's chat window: answer there
+            return
+        self._via_chat = False
         self._return_to = fg if fg and fg != self._hwnd else 0
         if self._return_to:
-            self._block = (h, 0.0)
             self._composer.prefetch(self._return_to)
         self._load_block(text)
 
     def load_text(self, text: str):
         if text and text.strip():
             self._return_to = 0
+            self._via_chat = False
             self._load_block(text)
+
+    def _repeat(self, text: str) -> bool:
+        """The block that's pending or running, or whose answer just went back, once more: the chat
+        window offered it and it was also copied, or the chat's copy button was pressed again."""
+        block, handed = self._block
+        return (_hash(text.strip()) == block
+                and (self._pending is not None or self._busy or time.monotonic() - handed < 30))
+
+    # ---- the chat window
+    def _chat_info(self):
+        return {"url": self._cfg.get("chat_url", ""), "open": self._chat is not None}
+
+    def open_chat(self, url: str = ""):
+        """Open the chat site in Shotgun's own window (or bring it forward). Without an address
+        saved or given, answers {"need_url": True}."""
+        url = (url or "").strip()
+        if url:
+            if not re.match(r"https?://", url, re.I):
+                url = "https://" + url
+            if not re.match(r"https?://[^/\s]+", url, re.I):
+                return {"error": "That isn't a web address.", **self._chat_info()}
+            changed = url != self._cfg.get("chat_url")
+            self._cfg["chat_url"] = url
+            self._save_cfg()
+            if self._chat is not None and changed:
+                self._chat.load_url(url)
+        url = self._cfg.get("chat_url")
+        if not url:
+            return {"need_url": True, **self._chat_info()}
+        if self._chat is not None:
+            self._show_chat()
+            return self._chat_info()
+        if self._webview is None:
+            return {"error": "The chat window needs pywebview.", **self._chat_info()}
+        w, h, x, y = window_geometry(1000, 900)
+        win = self._webview.create_window("Shotgun chat", url, js_api=ChatBridge(self), width=w, height=h,
+                                          background_color=BG[self._theme()], text_select=True)
+        self._chat = win
+
+        def shown():
+            titlebar(win, self._theme())
+            try:
+                self._chat_hwnd = win.native.Handle.ToInt64()
+            except Exception:
+                pass
+            else:
+                set_icon(self._chat_hwnd)
+
+        def loaded():
+            try:
+                win.run_js(CHAT_JS.read_text("utf-8"))
+            except Exception:
+                pass
+
+        def closed():
+            self._chat, self._chat_hwnd, self._via_chat = None, 0, False
+            if not self._exiting:
+                self._cfg["chat_open"] = False
+                self._save_cfg()
+                self._emit("chat", self._chat_info())
+
+        win.events.shown += shown
+        win.events.loaded += loaded
+        win.events.closed += closed
+        self._cfg["chat_open"] = True
+        self._save_cfg()
+        self._emit("chat", self._chat_info())
+        return self._chat_info()
+
+    def _show_chat(self) -> bool:
+        if not (self._chat_hwnd and self._focus.activate(self._chat_hwnd)):
+            try:
+                self._chat.restore()
+                self._chat.show()
+            except Exception:
+                return False
+        return True
+
+    def _from_chat(self, text: str, check: bool = True):
+        """A block from the chat window. `check`: only from the chat site's own pages (not from a sign-in
+        page or anything else the window was sent to)."""
+        win = self._chat
+        if win is None or not text or not text.strip():
+            return
+        if check:
+            try:
+                here = urllib.parse.urlsplit(win.get_current_url() or "").hostname
+            except Exception:
+                here = None
+            if here != urllib.parse.urlsplit(self._cfg.get("chat_url", "")).hostname:
+                return
+        if self._busy or self._repeat(text):
+            return
+        self._last_clip = _hash(text)
+        self._return_to = 0
+        self._via_chat = True
+        self._load_block(text)
+
+    def _chat_reply(self) -> bool:
+        """Shotgun's answer, into the chat window's message box (pasted, or pasted and sent, as the
+        Results setting says). False if the window is gone, so the answer goes the usual way."""
+        win, back = self._chat, self._cfg.get("back", BACK[0])
+        if win is None:
+            return False
+        self._block = (self._block[0], time.monotonic())
+        self._show_chat()
+        js = f"window.__shotgun ? window.__shotgun.reply({json.dumps(self._out)}, {json.dumps(back)}) : 'nobox'"
+        try:
+            res = win.run_js(js)
+        except Exception:
+            res = "nobox"
+        if res == "nobox" and back != BACK[0]:
+            self._status("Results are on the clipboard. Click the chat's message box and press Ctrl+V.", "idle")
+        self._beep()
+        return True
 
     def _load_block(self, text: str):
         if not self._need_ws():
@@ -600,6 +746,7 @@ class Api:
             return
         with self._lock:
             self._pending = actions
+        self._block = (_hash(text.strip()), 0.0)
         items = [describe(self._ws, a) for a in actions]
         self._emit("pending", {"actions": items, "turn": self._peek_turn()})
         mode = self._cfg.get("mode", MODES[0])
@@ -685,6 +832,7 @@ class Api:
             if not self._busy:
                 self._pending = None
                 self._return_to = 0
+                self._via_chat = False
 
     def undo(self):
         if not self._need_ws() or self._busy:
@@ -842,6 +990,14 @@ def window_geometry(want_w=1240, want_h=760, margin=24):
         return want_w, want_h, None, None
 
 
+def free_port() -> int:
+    """pywebview's fixed port outside private mode could be taken (another Shotgun, say)."""
+    import socket
+    with socket.socket() as so:
+        so.bind(("127.0.0.1", 0))
+        return so.getsockname()[1]
+
+
 def own_taskbar_entry():
     """Without its own id, the taskbar files the window under Python, with Python's icon."""
     if sys.platform == "win32":
@@ -880,6 +1036,19 @@ def main():
                                    min_size=(min(960, w), min(600, h)),
                                    background_color=BG[theme], text_select=True)
     api._window = window
+    api._webview = webview
+
+    def closing():
+        api._exiting = True     # the chat window closes with Shotgun: reopen it next time
+
+    def closed():               # pywebview only exits once every window is closed
+        chat = api._chat
+        if chat is not None:
+            try:
+                chat.destroy()
+            except Exception:
+                pass
+
     def shown():
         titlebar(window, api._theme())
         try:
@@ -889,10 +1058,17 @@ def main():
         else:
             set_icon(api._hwnd)
     window.events.shown += shown
+    window.events.closing += closing
+    window.events.closed += closed
+    if api._cfg.get("chat_open") and api._cfg.get("chat_url"):
+        window.events.loaded += lambda: api._chat is None and api.open_chat()
     threading.Thread(target=api._watch, daemon=True).start()
     atexit.register(core.BACKGROUND.stop_all)      # background processes end with Shotgun
-    # private mode: a persistent web cache kept showing the previous page after ui/ was rebuilt
-    webview.start(gui="edgechromium", debug="--debug" in sys.argv, private_mode=True)
+    # Not private, so the chat window keeps its login. (Private mode was there because the web cache
+    # kept showing the previous page after ui/ was rebuilt; pywebview 6 serves local files with no-store.)
+    WEBVIEW_DATA.mkdir(parents=True, exist_ok=True)
+    webview.start(gui="edgechromium", debug="--debug" in sys.argv, private_mode=False,
+                  storage_path=str(WEBVIEW_DATA), http_port=free_port())
 
 
 if __name__ == "__main__":

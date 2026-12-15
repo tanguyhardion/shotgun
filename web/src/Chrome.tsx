@@ -27,6 +27,7 @@ const BACK_HINT = [
   'Shotgun pastes and sends the results.',
 ]
 const risky = 'bg-rose-100 dark:bg-rose-950'
+const host = (url: string) => { try { return new URL(url).host } catch { return url } }
 
 export function TopBar() {
   const s = useStore()
@@ -99,6 +100,20 @@ export function Sidebar() {
           <button disabled={off} onClick={cmd.map}><Icon name="map" />Copy workspace map</button>
           <button disabled={off} onClick={() => void cmd.undo()}><Icon name="undo" />Undo last turn</button>
         </nav>
+      </section>
+
+      <section className="side-section">
+        <h2 className="side-title">Chat window</h2>
+        <nav className="side-nav !mt-0">
+          <button onClick={() => void cmd.openChat()}
+            title={s.chat.url ? s.chat.url : 'Open your AI chat in a Shotgun window: no more copying blocks and pasting results'}>
+            <Icon name="open" />{s.chat.open ? 'Show chat' : 'Open chat'}
+          </button>
+        </nav>
+        <p className="side-hint">
+          {s.chat.url ? <>{host(s.chat.url)} · <button type="button" className="side-link" onClick={() => void cmd.openChat(true)}>Change</button></>
+                      : 'Your AI chat in a Shotgun window: blocks are picked up as answers finish.'}
+        </p>
       </section>
 
       <section className="side-section">

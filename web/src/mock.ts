@@ -28,7 +28,7 @@ export const api: Api = {
       { text: 'Export the report to PDF through Word', state: 'todo' as const },
     ] }
     return { workspace: params.has('nows') ? null : ws, mode: 0, back: 0, watch: true, todo, procs: params.has('procs') ? procs : [],
-             theme: (params.get('theme') || 'light') as Theme }
+             theme: (params.get('theme') || 'light') as Theme, chat: { url: '', open: false } }
   },
   async set_mode() {},
   async set_back() {},
@@ -63,4 +63,5 @@ export const api: Api = {
   async copy_text() {},
   async pick_files() { return [{ path: 'C:\\Users\\me\\Downloads\\sales.xlsx', name: 'sales.xlsx', inside: false, exists: true }] },
   async share_files() {},
+  async open_chat(url) { return { url: url || 'https://chat.example.com', open: true } },
 }

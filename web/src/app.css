@@ -88,6 +88,8 @@
   .proc-stop:hover { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
   .proc-stop .ico { width: 11px; height: 11px; }
 
+  .side-link { padding: 0; border: 0; background: none; color: var(--ink-2); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
+  .side-link:hover { color: var(--ink); }
   .side-count { margin-left: 8px; font: 500 12px var(--font-sans); color: var(--ink-3); font-variant-numeric: tabular-nums; }
   .todo-section > * { flex: none; }
   .todo-goal { margin: -4px 2px 6px; font-size: 12px; line-height: 1.45; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
