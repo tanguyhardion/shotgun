@@ -193,6 +193,114 @@ class Focus:
             time.sleep(0.25)                       # let the page take the paste before Enter
 
 
+class Composer:
+    """The chat's message box, found through UI Automation. Clicking a copy button in a web chat moves
+    the keyboard from the message box to that button, so a paste would land nowhere (and Enter would
+    press the button again). `focus` puts the keyboard back in the box first.
+
+    Uses .NET's System.Windows.Automation through pythonnet, which pywebview already loads on Windows.
+    Anything missing or failing makes `focus` answer None (don't know), never an exception."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._uia = None            # the .NET names, once loaded; False if they can't be
+        self._found: dict[int, object] = {}     # hwnd -> its message box, as last found
+
+    def _load(self):
+        if self._uia is None:
+            try:
+                import clr
+                clr.AddReference("UIAutomationClient")
+                clr.AddReference("UIAutomationTypes")
+                import System
+                from System.Windows import Automation as A
+                self._uia = (A, System)
+            except Exception:
+                self._uia = False
+        return self._uia
+
+    @staticmethod
+    def _editable(A, el) -> bool:
+        """A text box the user can type in (a textarea or contenteditable in a page)."""
+        try:
+            cur = el.Current
+            if not (cur.IsEnabled and cur.IsKeyboardFocusable) or cur.IsOffscreen:
+                return False
+            if el.GetCurrentPropertyValue(A.AutomationElement.IsValuePatternAvailableProperty):
+                return not el.GetCurrentPropertyValue(A.ValuePattern.IsReadOnlyProperty)
+            return cur.ControlType.Id == A.ControlType.Edit.Id
+        except Exception:
+            return False
+
+    def _find(self, A, System, hwnd):
+        """The lowest text box on screen in the window: in a chat page, the message box (the
+        browser's address bar and any search field sit above it)."""
+        root = A.AutomationElement.FromHandle(System.IntPtr(hwnd))
+        cond = A.OrCondition(A.PropertyCondition(A.AutomationElement.ControlTypeProperty, A.ControlType.Edit),
+                             A.PropertyCondition(A.AutomationElement.IsValuePatternAvailableProperty, True))
+        best, bottom = None, None
+        for el in root.FindAll(A.TreeScope.Descendants, cond):
+            if not self._editable(A, el):
+                continue
+            r = el.Current.BoundingRectangle
+            if r.IsEmpty or r.Width < 40:
+                continue
+            if bottom is None or r.Bottom > bottom:
+                best, bottom = el, r.Bottom
+        return best
+
+    def prefetch(self, hwnd):
+        """Look for the box ahead of time (while the user reviews the block), so `focus` is quick."""
+        if hwnd:
+            threading.Thread(target=self._lookup, args=(hwnd,), daemon=True).start()
+
+    def _lookup(self, hwnd, fresh=False):
+        uia = self._load()
+        if not uia:
+            return None
+        A, System = uia
+        with self._lock:
+            el = None if fresh else self._found.get(hwnd)
+            if el is not None and not self._editable(A, el):
+                el = None                          # gone or hidden (the page changed)
+            if el is None:
+                try:
+                    el = self._find(A, System, hwnd)
+                except Exception:
+                    el = None
+                self._found[hwnd] = el
+            return el
+
+    def in_box(self) -> bool | None:
+        uia = self._load()
+        if not uia:
+            return None
+        A, _ = uia
+        try:
+            return self._editable(A, A.AutomationElement.FocusedElement)
+        except Exception:
+            return None
+
+    def focus(self, hwnd) -> bool | None:
+        """Put the keyboard in the message box of `hwnd` (already in the foreground). True if it's in
+        a text box afterwards, False if not, None if UI Automation isn't available."""
+        now = self.in_box()
+        if now is None or now:
+            return now
+        for fresh in ((False, True) if self._found.get(hwnd) is not None else (True,)):
+            el = self._lookup(hwnd, fresh)
+            if el is None:
+                continue
+            try:
+                el.SetFocus()
+                time.sleep(0.05)
+            except Exception:
+                continue
+            if self.in_box():
+                return True
+        return False
+
+
 # --------------------------------------------------------------------------- previews for the page
 
 def _group(kind: str) -> str:
@@ -265,6 +373,8 @@ class Api:
         self._focus = Focus()
         self._hwnd = 0              # Shotgun's own window, set once it's shown
         self._return_to = 0         # the window a block was copied from (the AI chat), to go back to
+        self._composer = Composer()  # that chat's message box, to paste into
+        self._block = (None, 0.0)   # the last block copied from a chat, and when its answer went back
         self._last_clip = None
         self._procs = ""            # the background processes as last sent to the page
         self._ready = threading.Event()
@@ -347,11 +457,16 @@ class Api:
             self._attention()
             return
         back = self._cfg.get("back", BACK[0])
-        if back != BACK[0]:
-            time.sleep(0.15)                       # the chat window settles after taking focus
-            if self._focus.current() == target:    # never type into a window the user switched to
-                ctrl_v, enter = (0x11, 0x56), (0x0D,)
-                self._focus.keys(ctrl_v, enter) if back == "send" else self._focus.keys(ctrl_v)
+        self._block = (self._block[0], time.monotonic())
+        time.sleep(0.15)                           # the chat window settles after taking focus
+        # Copying the block moved the keyboard to the chat's copy button: put it back in the message
+        # box, so Ctrl+V works (and Enter can't press that button again).
+        if self._focus.current() == target and self._composer.focus(target) is False:
+            if back != BACK[0]:
+                self._status("Results are on the clipboard. Click the chat's message box and press Ctrl+V.", "idle")
+        elif back != BACK[0] and self._focus.current() == target:   # never type into a window the user switched to
+            ctrl_v, enter = (0x11, 0x56), (0x0D,)
+            self._focus.keys(ctrl_v, enter) if back == "send" else self._focus.keys(ctrl_v)
         self._beep()
 
     def _need_ws(self) -> bool:
@@ -454,8 +569,14 @@ class Api:
             if force:
                 self._status("No @@ACTIONS block on the clipboard.", "idle")
             return
+        block, handed = self._block
+        if h == block and not force and time.monotonic() - handed < 30:
+            return      # the same block again just after its answer went back: the chat's copy button, pressed again
         fg = self._focus.current()               # where it was copied: the AI chat, unless it's us
         self._return_to = fg if fg and fg != self._hwnd else 0
+        if self._return_to:
+            self._block = (h, 0.0)
+            self._composer.prefetch(self._return_to)
         self._load_block(text)
 
     def load_text(self, text: str):
