@@ -324,6 +324,70 @@ class SkillAndPromptTests(Base):
         self.assertNotEqual(core.build_instructions(alt)[1], version)
 
 
+class TodoAndHandoffTests(Base):
+    TODO = ('@@TODO goal="Ship the report"', "[x] read the data", "- [>] write summary.md", "3. [ ] export",
+            "@@END")
+
+    def run_block(self, *lines):        # numbered like the app does, through state.json
+        text, rec, ok = self.runner.run_turn(core.parse(block(*lines)), self.ws.next_turn())
+        return text, ok
+
+    def test_todo_parse_and_label(self):
+        a = core.parse(block(*self.TODO))[0]
+        self.assertEqual(a.label(), "TODO  1/3 done")
+        self.assertEqual([i["state"] for i in core.parse_todo(a.body)], ["done", "doing", "todo"])
+        self.assertEqual(core.parse_todo("plain step\n\n[X] Done")[0], {"text": "plain step", "state": "todo"})
+        self.assertIn("TODO", core.READ_ONLY)        # changes no file: runs in auto read-only, and after a failure
+
+    def test_todo_rides_along_until_done(self):
+        text, ok = self.run_block(*self.TODO)
+        self.assertTrue(ok)
+        self.assertIn("Task list (1/3 done), goal: Ship the report\n[x] read the data\n[>] write summary.md", text)
+        self.assertEqual(text.count("Task list ("), 1)          # not twice in the turn that set it
+        text, _ = self.run_block('@@LIST path="."')
+        self.assertIn("### Task list (1/3 done)", text)         # later turns carry it
+        # a later list without goal= keeps the goal; a failure doesn't stop TODO
+        text, ok = self.run_block('@@READ path="missing.txt"', "@@TODO", "[x] a", "[x] b", "@@END")
+        self.assertFalse(ok)
+        self.assertNotIn("SKIPPED", text)
+        self.assertEqual(core.load_todo(self.ws)["goal"], "Ship the report")
+        text, _ = self.run_block('@@LIST path="."')
+        self.assertNotIn("Task list", text)                     # all done: no longer sent
+        self.run_block("@@TODO", "@@END")
+        self.assertEqual(core.load_todo(self.ws), {"goal": "", "items": []})
+        text, ok = self.run_block("@@TODO", *[f"[ ] step {n}" for n in range(31)], "@@END")
+        self.assertFalse(ok)
+        self.assertIn("keep it to 30", text)
+
+    def test_preview(self):
+        self.assertTrue(core.preview(self.ws, core.parse(block(*self.TODO))[0]).startswith(
+            "TASK LIST: Ship the report\n\n[x] read the data"))
+
+    def test_history_and_handoff(self):
+        self.run_block('@@WRITE path="old.txt"', "from an earlier chat", "@@END")
+        self.ws.mark_chat_start()                               # Copy session: a new chat starts
+        self.run_block(*self.TODO)
+        self.run_block('@@WRITE path="summary.md"', "# Summary", "@@END",
+                       "@@PY", "open('out.csv', 'w').write('a')", "@@END")
+        self.run_block('@@READ path="nope.txt"')
+        self.assertEqual(self.ws.next_turn(), 5)                # the turn counter survives chat starts
+        turns = self.ws.chat_turns()
+        self.assertEqual([t["turn"] for t in turns], [2, 3, 4])
+        self.assertEqual(turns[1]["changed"], ["summary.md", "out.csv"])
+        h = core.build_handoff(self.ws, "v123456")
+        self.assertTrue(h.startswith(f"{core.MARKER} SESSION (instructions version v123456)"))
+        self.assertIn("## Continuing a task from an earlier chat", h)
+        h = h[h.index("## Continuing"):]
+        self.assertIn("Task list (1/3 done), goal: Ship the report\n[x] read the data\n[>] write summary.md", h)
+        self.assertIn("Files changed in that chat: summary.md, out.csv", h)
+        self.assertNotIn("old.txt", h)                          # changed before the chat started
+        self.assertIn("- turn 4: READ  nope.txt FAILED", h)
+        self.assertNotIn('reply "Ready."', h)
+        # the next chat starts empty
+        self.ws.mark_chat_start()
+        self.assertIn("No turns were run in that chat.", core.build_handoff(self.ws, "v1"))
+
+
 class OfficeDetectionTests(unittest.TestCase):
     def test_find_office(self):
         import winreg

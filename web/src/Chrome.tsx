@@ -7,9 +7,10 @@ import {
 
 import { Icon, Mark, type IconName } from './icons'
 import { parseResults, plural } from './results'
+import { TodoList } from './Todo'
 import { cmd, useStore } from './store'
 
-const tip = (label: string, title: string) => <span title={title}>{label}</span>
+const tip = (label: string, title: string) => <span className="seg-label" title={title}>{label}</span>
 const MODES = [
   { value: '0', label: tip('Ask', 'Review every turn before it runs') },
   { value: '1', label: tip('Auto read-only', 'Turns that only read run on their own; anything else waits for you') },
@@ -47,7 +48,10 @@ export function TopBar() {
         </GlassDropdownMenu>
       ) : <span />}
 
+      {/* keyed by theme: the glass lens reads the selected label's color when it mounts or settles,
+          and would paint a theme change's first slide in the old theme's color */}
       <GlassTabs
+        key={s.theme}
         aria-label="Approval mode"
         className="approval"
         value={String(s.mode)}
@@ -76,12 +80,15 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <section className="side-section">
-        <GlassButton material="tinted" size="lg" className="w-full bg-(--fill) text-white" disabled={off} onClick={cmd.prompt}
+        <GlassButton material="tinted" size="lg" className="w-full bg-(--fill) text-white disabled:bg-(--muted)! disabled:text-(--ink-3)! disabled:opacity-100!" disabled={off} onClick={cmd.prompt}
           icon={<Icon name="copy" />} iconPosition="start">
           Copy session
         </GlassButton>
         <p className="side-hint">Paste it into a new chat with your agent, then add your task.</p>
         <nav className="side-nav">
+          <button disabled={off} onClick={cmd.handoff} title="When this chat's context is full: a session message for a new chat that carries on the task (goal, task list, files changed, the turns so far)">
+            <Icon name="next" />Continue in new chat
+          </button>
           <button onClick={cmd.instructions} title="Paste them into your AI agent's instructions once, and again when Shotgun says they're out of date">
             <Icon name="chat" />Copy agent instructions
           </button>
@@ -94,6 +101,7 @@ export function Sidebar() {
       <section className="side-section">
         <h2 className="side-title">After a run</h2>
         <GlassTabs
+          key={s.theme}
           aria-label="What Shotgun does with results"
           value={String(s.back)}
           onValueChange={(v) => cmd.setBack(Number(v))}
@@ -102,6 +110,16 @@ export function Sidebar() {
         />
         <p className="side-hint">{BACK_HINT[s.back]}</p>
       </section>
+
+      {s.todo.items.length > 0 && (
+        <section className="side-section todo-section">
+          <h2 className="side-title">
+            Task list<span className="side-count">{s.todo.items.filter((i) => i.state === 'done').length}/{s.todo.items.length}</span>
+          </h2>
+          {s.todo.goal && <p className="todo-goal" title={s.todo.goal}>{s.todo.goal}</p>}
+          <TodoList items={s.todo.items} className="side-todo" />
+        </section>
+      )}
 
       <section className="side-section grow">
         <h2 className="side-title">Activity</h2>

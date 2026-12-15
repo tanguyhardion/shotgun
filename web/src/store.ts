@@ -18,9 +18,11 @@ export type Action = {
 export type Output = { title: string; kind: string; ok: boolean; turn?: number; text: string; time: string }
 export type PickedFile = { path: string; name: string; inside: boolean; exists: boolean }
 export type Theme = 'light' | 'dark'
+export type TodoItem = { text: string; state: 'todo' | 'doing' | 'done' }
+export type Todo = { goal: string; items: TodoItem[] }
 
 export type Api = {
-  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; watch: boolean; theme: Theme }>
+  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; watch: boolean; theme: Theme; todo?: Todo }>
   set_mode(mode: number): Promise<unknown>
   set_back(back: number): Promise<unknown>
   set_watch(watch: boolean): Promise<unknown>
@@ -34,6 +36,7 @@ export type Api = {
   undo(): Promise<unknown>
   copy_instructions(): Promise<unknown>
   copy_session(): Promise<unknown>
+  copy_handoff(): Promise<unknown>
   copy_map(): Promise<unknown>
   copy_text(text: string): Promise<unknown>
   pick_files(): Promise<PickedFile[] | null>
@@ -70,13 +73,15 @@ export type State = {
   mode: number
   back: number
   theme: Theme
+  /** The AI's task list (@@TODO), kept per workspace. */
+  todo: Todo
   status: { msg: string; kind: string }
   modal: ModalRequest | null
 }
 
 let state: State = {
   ready: false, ws: null, view: 'idle', pending: null, block: 0, sel: 0, running: false, at: null,
-  history: [], shown: null, watch: true, mode: 0, back: 0, theme: 'dark',
+  history: [], shown: null, todo: { goal: '', items: [] }, watch: true, mode: 0, back: 0, theme: 'light',   // as the page's CSS starts, until boot() applies the saved theme
   status: { msg: 'Starting…', kind: 'idle' }, modal: null,
 }
 const listeners = new Set<() => void>()
@@ -119,7 +124,7 @@ export async function boot(bridge: Api) {
   const st = await api.init()
   applyTheme(st.theme)
   home({
-    ready: true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, watch: st.watch,
+    ready: true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, watch: st.watch, todo: st.todo ?? state.todo,
     status: {
       msg: st.workspace ? 'Ready. Copy the session to start a chat, or copy an @@ACTIONS block.'
                         : 'Choose a workspace folder to start.',
@@ -131,6 +136,7 @@ export async function boot(bridge: Api) {
 /* ------------------------------------------------------------------ events from Python */
 const handlers: Record<string, (d: never) => void> = {
   status: (d: { msg: string; kind: string }) => set({ status: d }),
+  todo: (d: Todo) => set({ todo: d }),
   need_workspace: () => { if (!state.ws) set({ view: 'setup' }) },
   pending: (d: { actions: Action[]; turn?: number }) =>
     set({ pending: d, block: state.block + 1, sel: 0, running: false, at: null, view: 'review' }),
@@ -141,7 +147,7 @@ const handlers: Record<string, (d: never) => void> = {
     if (state.pending && d.i != null && d.i >= 0) set({ at: d.i, sel: Math.min(d.i, state.pending.actions.length - 1) })
   },
   output: (o: Output) => {
-    const setup: Record<string, string> = { instructions: 'Agent instructions copied', prompt: 'Session copied' }
+    const setup: Record<string, string> = { instructions: 'Agent instructions copied', prompt: 'Session copied', handoff: 'Hand-off copied' }
     if (o.kind in setup || o.kind === 'context') {   // setup copies aren't part of the chat's activity
       toast(setup[o.kind] || o.title + ' copied')
       return
@@ -179,6 +185,7 @@ export const cmd = {
   },
   openWs: () => void api.open_workspace(),
   prompt: () => void api.copy_session(),
+  handoff: () => void api.copy_handoff(),
   instructions: () => void api.copy_instructions(),
   map: () => void api.copy_map(),
   readClipboard: () => void api.read_clipboard(),

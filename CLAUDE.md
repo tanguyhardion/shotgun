@@ -5,7 +5,7 @@ A Windows desktop app (formerly Sidecar) that lets a **web-only AI** (no API, no
 ## Layout
 - `shotgun_core.py`: all logic, no GUI. Parser (`parse`), `Workspace` (path guard, scans), `Runner` (one `do_<action>` per action), `TurnRecord` (backups and undo), text extraction for READ (`extract_lines`), session prompt and context builders.
 - `shotgun_app.py`: the window, via pywebview (WebView2). `Api` holds the state and is the bridge: its public methods are callable from JS (`window.pywebview.api.*`); Python pushes events to the page with `Api._emit(event, data)` → `window.shotgun.receive`. Also: Win32 clipboard through ctypes (`Clipboard`), window focus (`Focus`: a copied block that needs review takes the keyboard; once Shotgun's answer is on the clipboard, focus goes back to the window the block was copied from, and the Results setting `back` can paste it there with Ctrl+V, or paste and send with Enter), the clipboard watcher thread (polls `GetClipboardSequenceNumber`), `describe()` (an action as the page shows it), and the worker thread that runs turns.
-- `web/`: the page's source, in React + TypeScript + Tailwind, built by Vite. It follows https://liquidglass.onemorethink.dev: `src/store.ts` (state, the events from Python, the commands back), `src/views/` (setup and waiting, review, results), `src/Chrome.tsx` (top bar, sidebar, status bar), `src/Dialogs.tsx`, `src/app.css` (color tokens for light and dark at the top). `src/mock.ts` + `src/mock_data.json`: a fake api for designing in a browser (`index.html?mock`).
+- `web/`: the page's source, in React + TypeScript + Tailwind, built by Vite. It follows https://liquidglass.onemorethink.dev: `src/store.ts` (state, the events from Python, the commands back), `src/views/` (setup and waiting, review, results), `src/Chrome.tsx` (top bar, sidebar, status bar), `src/Dialogs.tsx`, `src/Todo.tsx` (the task list), `src/app.css` (color tokens for light and dark at the top). `src/mock.ts` + `src/mock_data.json`: a fake api for designing in a browser (`index.html?mock`).
 - `web/src/components/liquid-glass/`: the Liquid Glass UI components (MIT), copied verbatim from the registry. Don't edit them; re-fetch them. Glass is for controls only; panels are plain elements.
 - `make_icon.py`: the app icon (a glass window and pill). It writes `web/public/shotgun.svg` (top bar, favicon) and `shotgun.ico` (window and taskbar, set through `set_icon`); rebuild the page after running it.
 - `ui/`: **build output** of `web/`, committed so the app needs no Node.js. Never edit it by hand: change `web/` and rebuild.
@@ -35,6 +35,7 @@ Run the tests both with and without the optional libraries installed. Code paths
 - **A protocol change touches three places together:** the parser and handlers in `shotgun_core.py`, the action docs in `prompt_template.md`, and tests. The AI only knows what the prompt says.
 - **Action failures go back to the AI as text,** never as crashes. Handlers raise `ActionError` with a helpful message (hints for EDIT mismatches, "did you mean" for missing paths). `run_turn` turns any exception into a FAILED block and skips the remaining actions.
 - **Results must stay compact,** because they're pasted into a chat with limited context. Inside the `Runner`, cut long text with `_spill()`, which also saves the full text to `.shotgun/out/` and tells the AI how to READ it; plain `truncate()` elsewhere. Keep any new output small.
+- **The glass lens reads label colors when it mounts or settles,** so a theme change would paint its next slide in the old theme's colors: `GlassTabs` are keyed by `s.theme`, and the store's initial theme is `light` to match the page's CSS before `boot()`. Keep both if you add glass tabs.
 - **Page CSS goes inside `@layer`**, and the layer order is fixed by the `<style>` in `web/index.html`: unlayered rules would override the glass components' classes.
 - **Anything Shotgun puts on the clipboard starts with `MARKER` (`### SHOTGUN`).** The clipboard watcher ignores text starting with it, which is what stops Shotgun from re-parsing its own results or the instructions, since both contain `@@ACTIONS` examples. Keep that prefix on any new clipboard output. `OWN_MARKERS` also ignores the old `### SIDECAR`.
 - **File actions are confined to the workspace** and can't touch `.shotgun/` (`Workspace.resolve`). PS and PY scripts are NOT confined; approval is the safeguard. Don't weaken the path guard.
@@ -54,7 +55,9 @@ A locked-down work laptop: Microsoft Office is installed, only pip packages can 
 - The skills were written for Linux. `scripts/office/soffice.py` and `xlsx/scripts/recalc.py` fail on Windows (`AF_UNIX`). Their other Python helpers work. The prompt and the SKILL action's output both tell the AI about this; keep them in sync.
 
 ## Runtime files (per workspace, in `.shotgun/`)
-- `state.json`: turn counter.
+- `state.json`: turn counter, and `chat_start`: the turn before the current chat (set by Copy session and Continue in new chat).
+- `history.json`: each turn's action labels, statuses and changed files (last 100), for the hand-off (`build_handoff`).
+- `todo.json`: the AI's task list (`@@TODO`), sent to the page as the `todo` event and added to results while items are open.
 - `snapshots/turnNNNN/`: backups plus `record.json`. The last 20 are kept.
 - `trash/`: files removed by DELETE and by undo.
 - `tmp/`: script files.

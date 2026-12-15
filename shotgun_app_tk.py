@@ -801,6 +801,7 @@ class App:
         self._status("Building the session prompt…", "busy")
         self.root.update_idletasks()
         self._copy(core.build_session_prompt(self.ws, TEMPLATE, self.settings))
+        self.ws.mark_chat_start()
         self._status("Session prompt copied. Paste it into a new AI chat, then add your task.", "ok")
 
     def _copy_map(self):

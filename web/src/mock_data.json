@@ -13,6 +13,18 @@
    "lang": ""
   },
   {
+   "kind": "TODO",
+   "group": "read",
+   "target": "Write the Q3 summary and export it to PDF",
+   "label": "TODO  1/4 done",
+   "head": "TASK LIST: Write the Q3 summary and export it to PDF",
+   "body": "[x] Read notes.md and the sales workbook\n[>] Write summary.md\n[ ] Fix the revenue formula in build.py\n[ ] Export the report to PDF through Word",
+   "mode": "todo",
+   "stats": "1/4 done",
+   "fails": false,
+   "lang": ""
+  },
+  {
    "kind": "GREP",
    "group": "read",
    "target": "revenue  (glob=**/*.md i=true)",
@@ -32,7 +44,7 @@
    "head": "EDIT build.py: 1 replacement(s)",
    "body": "--- a/build.py\n+++ b/build.py\n@@ -2,6 +2,7 @@\n \n def main():\n-    data = json.load(open('data.json'))\n-    print(len(data))\n+    with open('data.json', encoding='utf-8') as f:\n+        data = json.load(f)\n+    print(f\"{len(data)} rows\")\n \n if __name__ == '__main__':",
    "mode": "diff",
-   "stats": "+3 \u22122",
+   "stats": "+3 −2",
    "fails": false,
    "lang": ""
   },

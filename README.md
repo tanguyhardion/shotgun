@@ -43,6 +43,8 @@ python shotgun_app.py
 5. Click **Run turn** (Ctrl+Enter), or **Reject…** with a reason for the AI.
 6. The results are copied for you and shown action by action. Paste them into the chat. Repeat until the AI says it's done.
 
+**Long tasks:** the AI keeps a task list (`@@TODO`) that shows in the sidebar. When a chat's context fills up, click **Continue in new chat**: it copies a session message with the goal, the task list, the files changed and what each turn did, so a new chat with the agent picks up where the old one stopped. (Shotgun counts a chat from your last **Copy session** or **Continue in new chat**.)
+
 Everything Shotgun copied for the chat this session (turns, rejections, undo notes, prompts) is listed under **Activity** in the sidebar; click one to see it again or **Copy again**.
 
 The window follows the Windows light/dark setting; the sun/moon button at the top right switches it and remembers your choice.
@@ -63,6 +65,7 @@ To give the AI files, you can:
 | `DELETE path` | Move to Shotgun's trash |
 | `ATTACH path` | Open Explorer on a file so you can upload it to the chat |
 | `SKILL name file` | Load a skill guide from `skills\` |
+| `TODO goal` … `@@END` | The AI's task list (`[ ]`, `[>]`, `[x]` lines): shown in the sidebar and added to the results while items are open |
 
 Actions run in order. When one fails, the rest are skipped, and the results tell the AI why.
 

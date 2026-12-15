@@ -32,8 +32,8 @@ MEMORY_FILE = "SHOTGUN.md"        # project memory: added to the session message
 OLD_DIR = ".sidecar"
 SKIP_DIRS = {SHOTGUN_DIR, OLD_DIR, ".git", "node_modules", "__pycache__", ".venv", "venv", ".idea", ".vscode"}
 SKILLS_DIR = Path(__file__).resolve().parent / "skills"
-READ_ONLY = {"READ", "LIST", "GLOB", "GREP", "SKILL"}
-BLOCK_ACTIONS = {"WRITE", "EDIT", "PS", "PY"}
+READ_ONLY = {"READ", "LIST", "GLOB", "GREP", "SKILL", "TODO"}     # change nothing in the workspace
+BLOCK_ACTIONS = {"WRITE", "EDIT", "PS", "PY", "TODO"}
 LINE_ACTIONS = {"READ", "LIST", "GLOB", "GREP", "DELETE", "ATTACH", "SKILL"}
 ALL_ACTIONS = BLOCK_ACTIONS | LINE_ACTIONS
 REQUIRED = {"READ": "path", "WRITE": "path", "EDIT": "path", "DELETE": "path",
@@ -41,6 +41,8 @@ REQUIRED = {"READ": "path", "WRITE": "path", "EDIT": "path", "DELETE": "path",
 OFFICE_EXT = {".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".pdf"}
 LEGACY_EXT = {".doc", ".xls", ".ppt"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff"}
+TODO_MAX = 30                     # items in the task list
+HISTORY_KEEP = 100                # turns kept in .shotgun/history.json, for the hand-off
 
 
 @dataclass
@@ -76,6 +78,10 @@ class Action:
         return self.attrs.get("path")
 
     def label(self) -> str:
+        if self.kind == "TODO":
+            items = parse_todo(self.body)
+            done = sum(1 for i in items if i["state"] == "done")
+            return f"TODO  {done}/{len(items)} done" if items else "TODO  (clear the list)"
         if self.kind in ("PS", "PY"):
             first = next((l.strip() for l in self.body.splitlines() if l.strip()), "")
             return f"{self.kind}  {first[:70]}"
@@ -209,6 +215,45 @@ def parse(text: str):
     return actions
 
 
+# --------------------------------------------------------------------------- task list
+
+TODO_RE = re.compile(r"^\s*(?:[-*]\s+|\d+[.)]\s+)?(?:\[([ xX>~-])\]\s*)?(.*?)\s*$")
+TODO_MARK = {"todo": "[ ]", "doing": "[>]", "done": "[x]"}
+
+
+def parse_todo(body: str) -> list[dict]:
+    """The lines of a @@TODO block: "[ ] to do", "[>] in progress", "[x] done" (a bare line is to do)."""
+    items = []
+    for line in body.split("\n"):
+        m = TODO_RE.match(line)
+        if not m or not m.group(2):
+            continue
+        box = (m.group(1) or " ").lower()
+        state = "done" if box == "x" else "doing" if box in ">~-" else "todo"
+        items.append({"text": m.group(2)[:200], "state": state})
+    return items
+
+
+def format_todo(todo: dict) -> str:
+    items = todo.get("items") or []
+    done = sum(1 for i in items if i["state"] == "done")
+    head = f"Task list ({done}/{len(items)} done)" + (f", goal: {todo['goal']}" if todo.get("goal") else "")
+    return head + "\n" + "\n".join(f"{TODO_MARK[i['state']]} {i['text']}" for i in items)
+
+
+def load_todo(ws) -> dict:
+    """{"goal": str, "items": [{"text", "state"}]}; empty when there's no list."""
+    try:
+        d = json.loads((ws.meta / "todo.json").read_text("utf-8"))
+        return {"goal": d.get("goal", ""), "items": list(d.get("items", []))}
+    except (OSError, ValueError, AttributeError):
+        return {"goal": "", "items": []}
+
+
+def todo_open(todo: dict) -> bool:
+    return any(i["state"] != "done" for i in todo.get("items") or [])
+
+
 # --------------------------------------------------------------------------- workspace
 
 class Workspace:
@@ -265,16 +310,38 @@ class Workspace:
                 pass
         return out
 
+    def _state(self) -> dict:
+        try:
+            return json.loads((self.meta / "state.json").read_text("utf-8"))
+        except (ValueError, OSError):
+            return {}
+
     def next_turn(self) -> int:
-        state = self.meta / "state.json"
-        n = 1
-        if state.exists():
-            try:
-                n = json.loads(state.read_text("utf-8")).get("turn", 0) + 1
-            except (ValueError, OSError):
-                pass
-        state.write_text(json.dumps({"turn": n}), "utf-8")
+        st = self._state()
+        st["turn"] = n = st.get("turn", 0) + 1
+        (self.meta / "state.json").write_text(json.dumps(st), "utf-8")
         return n
+
+    def mark_chat_start(self):
+        """A new chat starts (Copy session, Continue in new chat): turns after this one belong to it."""
+        st = self._state()
+        st["chat_start"] = st.get("turn", 0)
+        (self.meta / "state.json").write_text(json.dumps(st), "utf-8")
+
+    def chat_turns(self) -> list[dict]:
+        """This chat's turns, oldest first, from .shotgun/history.json."""
+        start = self._state().get("chat_start", 0)
+        return [t for t in self.history() if t.get("turn", 0) > start]
+
+    def history(self) -> list[dict]:
+        try:
+            return json.loads((self.meta / "history.json").read_text("utf-8"))
+        except (ValueError, OSError):
+            return []
+
+    def add_history(self, entry: dict):
+        h = [t for t in self.history() if t.get("turn") != entry["turn"]] + [entry]
+        (self.meta / "history.json").write_text(json.dumps(h[-HISTORY_KEEP:]), "utf-8")
 
 
 # --------------------------------------------------------------------------- text files
@@ -696,6 +763,7 @@ class Runner:
     def __init__(self, ws: Workspace, settings: Settings | None = None, attach_cb=None):
         self.ws, self.s, self.attach_cb = ws, settings or Settings(), attach_cb
         self._where = None          # (turn, action number) while a turn runs: names saved outputs
+        self._changed: list[str] = []   # files the turn's actions changed, for the history
 
     def _spill(self, text: str, limit: int, part: str = "") -> str:
         """Truncate text for the chat; when it's cut, keep all of it in .shotgun/out so the AI can READ it."""
@@ -915,6 +983,22 @@ class Runner:
                 "----\n")
         return True, head + text
 
+    def do_todo(self, a, rec):
+        items = parse_todo(a.body)
+        if len(items) > TODO_MAX:
+            raise ActionError(f"the task list has {len(items)} items; keep it to {TODO_MAX} (merge small steps)")
+        old = load_todo(self.ws)
+        goal = a.attrs.get("goal", old["goal"] if items else "").strip()[:300]
+        if not items:
+            (self.ws.meta / "todo.json").unlink(missing_ok=True)
+            return True, "task list cleared"
+        if sum(1 for i in items if i["state"] == "doing") > 1:
+            note = "\n(note: keep one item in progress [>] at a time)"
+        else:
+            note = ""
+        (self.ws.meta / "todo.json").write_text(json.dumps({"goal": goal, "items": items}), "utf-8")
+        return True, "saved. " + format_todo({"goal": goal, "items": items}) + note
+
     def _script(self, a, rec, cmd, ext):
         note = rec.before_script(self.s.snapshot_limit_mb)
         timeout = _int(a, "timeout", self.s.default_timeout, lo=1, hi=self.s.max_timeout)
@@ -934,6 +1018,7 @@ class Runner:
             parts.append("stderr:\n" + self._spill(err.rstrip(), self.s.max_output_chars // 2, "stderr"))
         if not out.strip() and not err.strip():
             parts.append("(no output)")
+        self._changed += created + modified + deleted
         changes = [f"{k}: {', '.join(v[:30])}" + (f" (+{len(v) - 30} more)" if len(v) > 30 else "")
                    for k, v in (("created", created), ("modified", modified), ("deleted", deleted)) if v]
         parts.append("workspace changes: " + ("; ".join(changes) if changes else "none"))
@@ -969,7 +1054,10 @@ class Runner:
         rec = TurnRecord(self.ws, turn)
         handlers = {"READ": self.do_read, "LIST": self.do_list, "GLOB": self.do_glob, "GREP": self.do_grep,
                     "WRITE": self.do_write, "EDIT": self.do_edit, "DELETE": self.do_delete,
-                    "ATTACH": self.do_attach, "PS": self.do_ps, "PY": self.do_py, "SKILL": self.do_skill}
+                    "ATTACH": self.do_attach, "PS": self.do_ps, "PY": self.do_py, "SKILL": self.do_skill,
+                    "TODO": self.do_todo}
+        self._changed = []
+        done = []                   # (label, status) for the history
         keep_going = getattr(actions, "keep_going", False)
         blocks, failed = [], []
         for i, a in enumerate(actions, 1):
@@ -977,6 +1065,7 @@ class Runner:
             # happen); changes and scripts are skipped unless the block says keep_going=true
             if failed and not keep_going and a.kind not in READ_ONLY:
                 blocks.append(f"[{i}] {a.label()}  -> SKIPPED (action {failed[0]} failed)")
+                done.append((a.label(), "SKIPPED"))
                 continue
             if progress:
                 progress(f"Running {i}/{len(actions)}: {a.label()}")
@@ -988,6 +1077,12 @@ class Runner:
             except Exception as e:  # unexpected: report it to the AI rather than crash
                 ok, out = False, f"{type(e).__name__}: {e}"
             status = "ok" if ok else "FAILED"
+            done.append((a.label(), status))
+            if ok and a.kind in ("WRITE", "EDIT", "DELETE"):
+                try:
+                    self._changed.append(self.ws.rel(self.ws.resolve(a.path)))
+                except ActionError:
+                    pass
             # scripts cut stdout and stderr themselves; leave room for both plus the summary lines
             limit = (45000 if a.kind == "SKILL" else 30000 if a.kind == "READ" and not a.path
                      else self.s.max_output_chars * 2 if a.kind in ("PS", "PY") else self.s.max_output_chars)
@@ -1000,6 +1095,16 @@ class Runner:
         what = (f"action {failed[0]} failed" if len(failed) == 1
                 else f"actions {', '.join(map(str, failed))} failed" if failed else "all ok")
         summary = f"{ran}/{len(actions)} actions ran, {what}"
+        # the task list rides along with every result while it has open items, so long tasks stay on track
+        todo = load_todo(self.ws)
+        if todo_open(todo) and not any(a.kind == "TODO" for a in actions):
+            blocks.append("### " + format_todo(todo) + "\n(update it with @@TODO as you go)")
+        changed = list(dict.fromkeys(self._changed))
+        try:
+            self.ws.add_history({"turn": turn, "time": time.strftime("%Y-%m-%d %H:%M"), "summary": summary,
+                                 "actions": done, "changed": changed[:200]})
+        except OSError:
+            pass
         text = (f"{MARKER} RESULTS (turn {turn}: {summary})\n\n" + "\n\n".join(blocks)
                 + "\n\n### END RESULTS: continue with the next @@ACTIONS block, or, if the task is done, "
                   "reply to the user with a summary and no block.")
@@ -1050,6 +1155,11 @@ def preview(ws: Workspace, a: Action) -> str:
             return f"DELETE {a.path}  (moved to .shotgun/trash; undo-able)"
         if a.kind == "ATTACH":
             return f"ATTACH {a.path}: Explorer will open with the file selected, for you to upload to the chat"
+        if a.kind == "TODO":
+            items = parse_todo(a.body)
+            goal = a.attrs.get("goal", "")
+            return ("TASK LIST" + (f": {goal}" if goal else "") + "\n\n"
+                    + "\n".join(f"{TODO_MARK[i['state']]} {i['text']}" for i in items))
         return f"{a.kind} (read-only)\n\n" + "\n".join(f"{k} = {v}" for k, v in a.attrs.items())
     except ActionError as e:
         return f"{a.kind} {a.path or ''}\n\nWILL FAIL: {e}"
@@ -1188,8 +1298,12 @@ def build_instructions(template_path: Path) -> tuple[str, str]:
     return t.replace("{{VERSION}}", version).rstrip() + "\n", version
 
 
-def build_session_header(ws: Workspace, version: str, settings: Settings | None = None) -> str:
-    """What changes per chat: pasted at the start of each chat, before the task."""
+def build_session_header(ws: Workspace, version: str, settings: Settings | None = None,
+                         handoff: str = "") -> str:
+    """What changes per chat: pasted at the start of each chat, before the task. With handoff (see
+    build_handoff), the chat carries on a task from an earlier one."""
+    end = handoff or ("If the user gave you a task together with this message, start on it. "
+                      'Otherwise reply "Ready." and wait for the task.')
     return "\n".join([
         f"{MARKER} SESSION (instructions version {version})",
         f"Workspace folder: {ws.root}",
@@ -1204,9 +1318,34 @@ def build_session_header(ws: Workspace, version: str, settings: Settings | None 
         project_memory(ws, settings) or f"(none yet: create {MEMORY_FILE} when you learn something "
                                           "worth keeping for the next chats)",
         "",
-        "If the user gave you a task together with this message, start on it. "
-        'Otherwise reply "Ready." and wait for the task.',
+        end,
     ])
+
+
+def build_handoff(ws: Workspace, version: str, settings: Settings | None = None, max_turns=15) -> str:
+    """A session message for a new chat that carries on this chat's task: the goal and task list,
+    the files changed, and what the last turns did. For when a chat's context fills up."""
+    todo = load_todo(ws)
+    turns = ws.chat_turns()
+    changed = list(dict.fromkeys(f for t in turns for f in t.get("changed", [])))
+    lines = ["## Continuing a task from an earlier chat",
+             "This chat carries on a task from an earlier chat with Shotgun that ran out of room. You don't have "
+             "its results: READ again what you need, and don't redo work that's done. Carry on with the next step "
+             "in your first reply. If the task isn't clear from what's below, ask the user."]
+    lines.append(format_todo(todo) if todo.get("items") else "Task list: none was kept.")
+    if changed:
+        more = f" (+{len(changed) - 40} more)" if len(changed) > 40 else ""
+        lines.append(f"Files changed in that chat: {', '.join(changed[:40])}{more}")
+    if turns:
+        lines.append(f"Its last turns ({len(turns)} in all):" if len(turns) > max_turns else "Its turns:")
+        for t in turns[-max_turns:]:
+            acts = t.get("actions", [])
+            shown = "; ".join(f"{label}{'' if st == 'ok' else ' ' + st.split(' ')[0]}" for label, st in acts[:6])
+            more = f"; +{len(acts) - 6} more" if len(acts) > 6 else ""
+            lines.append(f"- turn {t['turn']}: {truncate(shown, 400)}{more}")
+    else:
+        lines.append("No turns were run in that chat.")
+    return build_session_header(ws, version, settings, handoff="\n".join(lines))
 
 
 def build_session_prompt(ws: Workspace, template_path: Path, settings: Settings | None = None) -> str:

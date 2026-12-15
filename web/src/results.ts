@@ -22,6 +22,10 @@ export function parseResults(text: string) {
       cur = null
       continue
     }
+    if (l.startsWith('### ')) {     // a section after the actions (the task list): not part of the last one
+      cur = null
+      continue
+    }
     cur?.lines.push(l)
   }
   return {

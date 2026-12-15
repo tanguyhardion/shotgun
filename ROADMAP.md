@@ -11,8 +11,8 @@ Tick items here as they ship.
 
 ## 2. What Claude Code has that the agent lacks
 - [x] **Project memory.** A `SHOTGUN.md` in the workspace, added to the session message automatically; the agent updates it with `EDIT`. (CLAUDE.md)
-- [ ] **Task list.** `@@TODO`: Shotgun keeps the list, shows it in the window and sends it back with each result, so long tasks stay on track. (TodoWrite)
-- [ ] **Hand-off to a new chat.** A "Continue in new chat" button builds a summary from `log.md`, the task list and the files changed, for when the chat's context fills up. (/compact, resume)
+- [x] **Task list.** `@@TODO`: Shotgun keeps the list, shows it in the window and sends it back with each result, so long tasks stay on track. (TodoWrite)
+- [x] **Hand-off to a new chat.** A "Continue in new chat" button builds a summary from `log.md`, the task list and the files changed, for when the chat's context fills up. (/compact, resume)
 - [x] **Full output kept on disk.** When a result is cut short, the full text goes to `.shotgun/out/` and the result says where, so the AI can `READ` the rest instead of re-running.
 - [ ] **Ask the user.** `@@ASK` with options: Shotgun shows buttons, the answer goes back as the result. (AskUserQuestion)
 - [ ] **Plan approval.** `@@PLAN` shows a plan for the user to approve or comment on before anything runs. (Plan mode)

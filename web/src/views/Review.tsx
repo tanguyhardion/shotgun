@@ -4,12 +4,13 @@ import { useEffect, useRef } from 'react'
 import { GlassButton, GlassSlideToConfirm } from '@/components/liquid-glass'
 
 import { Icon, type IconName } from '../icons'
+import { TodoList, parseTodo } from '../Todo'
 import { plural } from '../results'
 import { cmd, useStore, type Action } from '../store'
 
 const KIND_ICON: Record<string, IconName> = {
   READ: 'eye', LIST: 'map', GLOB: 'search', GREP: 'search', SKILL: 'book', WRITE: 'plus',
-  EDIT: 'edit', ATTACH: 'pin', DELETE: 'trash', PS: 'term', PY: 'term',
+  EDIT: 'edit', ATTACH: 'pin', DELETE: 'trash', PS: 'term', PY: 'term', TODO: 'list',
 }
 
 function Stats({ stats = '' }: { stats?: string }) {
@@ -74,7 +75,7 @@ export function Review() {
         ) : risky > 0 ? (
           // scripts and deletes: a stray click must not run them
           <div className="run-slide">
-            <GlassSlideToConfirm key={block} onConfirm={cmd.run} successLabel="Running" fillClassName="bg-(--fill) text-white">Slide to run turn</GlassSlideToConfirm>
+            <GlassSlideToConfirm key={block} shimmer={false} onConfirm={cmd.run} successLabel="Running" fillClassName="bg-(--fill) text-white">Slide to run turn</GlassSlideToConfirm>
           </div>
         ) : (
           <GlassButton material="tinted" size="lg" className="bg-(--fill) text-white" icon={<Icon name="play" />} iconPosition="start" onClick={() => void cmd.run()}>
@@ -91,7 +92,7 @@ export function Review() {
 }
 
 function Preview({ a }: { a: Action }) {
-  const title = a.mode === 'info' ? a.target || '.' : a.head.startsWith(a.kind + ' ') ? a.head.slice(a.kind.length + 1) : a.head
+  const title = a.mode === 'todo' ? a.head.replace(/^TASK LIST:? ?/, '') || 'Task list' : a.mode === 'info' ? a.target || '.' : a.head.startsWith(a.kind + ' ') ? a.head.slice(a.kind.length + 1) : a.head
   return (
     <div className="preview">
       <div className="preview-head">
@@ -104,11 +105,19 @@ function Preview({ a }: { a: Action }) {
           : a.mode === 'create' ? <Code text={a.body.replace(/\n$/, '')} cls="add" />
           : a.mode === 'code' ? <Code text={a.body} />
           : a.mode === 'fail' ? <Fail body={a.body} />
+          : a.mode === 'todo' ? <TodoPreview body={a.body} />
           : <Info a={a} />}
       </div>
     </div>
   )
 }
+
+const TodoPreview = ({ body }: { body: string }) => (
+  <>
+    <div className="notice"><Icon name="list" /><div>The AI's task list. Shotgun keeps it, shows it in the sidebar and adds it to the results while items are open. Nothing in the workspace changes.</div></div>
+    {body.trim() ? <TodoList items={parseTodo(body)} className="preview-todo" /> : <p className="todo-empty">An empty list: clears the task list.</p>}
+  </>
+)
 
 const Fail = ({ body }: { body: string }) => (
   <div className="notice bad">

@@ -205,6 +205,8 @@ def describe(ws: core.Workspace, a: core.Action) -> dict:
     fails = body.startswith("WILL FAIL:")
     if fails:
         mode = "fail"
+    elif a.kind == "TODO":
+        mode = "todo"
     elif a.kind in ("PS", "PY"):
         mode = "code"
     elif head.startswith(("OVERWRITE", "EDIT")) and body.startswith("---"):
@@ -223,8 +225,11 @@ def describe(ws: core.Workspace, a: core.Action) -> dict:
         stats = f"+{len(body.rstrip(chr(10)).split(chr(10))) if body.strip() else 0}"
     elif mode == "code":
         stats = f"{len(a.body.strip().splitlines())} lines"
+    elif mode == "todo":
+        stats = a.label()[len("TODO"):].strip()
     label = a.label()
-    return {"kind": a.kind, "group": _group(a.kind), "target": label[len(a.kind):].strip(),
+    target = a.attrs.get("goal") or "task list" if a.kind == "TODO" else label[len(a.kind):].strip()
+    return {"kind": a.kind, "group": _group(a.kind), "target": target,
             "label": label, "head": head, "body": body, "mode": mode, "stats": stats, "fails": fails,
             "lang": "powershell" if a.kind == "PS" else "python" if a.kind == "PY" else ""}
 
@@ -350,7 +355,10 @@ class Api:
         return {"workspace": self._ws_info(), "mode": MODES.index(mode) if mode in MODES else 0,
                 "back": BACK.index(back) if back in BACK else 0,
                 "watch": self._cfg.get("watch", True), "theme": self._theme(),
-                "themePref": self._cfg.get("theme", "system")}
+                "themePref": self._cfg.get("theme", "system"), "todo": self._todo()}
+
+    def _todo(self):
+        return core.load_todo(self._ws) if self._ws else {"goal": "", "items": []}
 
     # ---- settings
     def set_mode(self, i: int):
@@ -386,6 +394,7 @@ class Api:
             self._status(f"Can't use that folder: {e}", "error")
             return None
         self._save_cfg()
+        self._emit("todo", self._todo())
         self._status("Workspace set. Next: copy the session and paste it into a new chat with your agent.", "ready")
         return self._ws_info()
 
@@ -482,6 +491,7 @@ class Api:
                 text, ok = core.MARKER + f" RESULTS (Shotgun crashed: {type(e).__name__}: {e})", False
             with self._lock:
                 self._busy = False
+            self._emit("todo", self._todo())
             self._copy(text, f"Turn {turn}", "turn", ok=ok, turn=turn)
             self._status(("Done" if ok else "Done, with a failure") +
                          ": results are on the clipboard. Paste them into the AI chat.", "ok" if ok else "error")
@@ -534,11 +544,23 @@ class Api:
         self._status("Building the session message…", "busy")
         _, version = core.build_instructions(TEMPLATE)
         self._copy(core.build_session_header(self._ws, version, self._settings), "Session", "prompt")
+        self._ws.mark_chat_start()
         if self._cfg.get("agent_version") != version:
             self._status("Session copied, but your agent's instructions are out of date (Shotgun's prompt or "
                          "skills changed): copy the agent instructions again and update the agent.", "error")
         else:
             self._status("Session copied. Start a new chat with your agent, paste it, then add your task.", "ok")
+        return version
+
+    def copy_handoff(self):
+        """A session message for a new chat that carries on this chat's task (its context is full)."""
+        if not self._need_ws():
+            return
+        self._status("Building the hand-off…", "busy")
+        _, version = core.build_instructions(TEMPLATE)
+        self._copy(core.build_handoff(self._ws, version, self._settings), "Continue in new chat", "handoff")
+        self._ws.mark_chat_start()
+        self._status("Hand-off copied. Start a new chat with your agent and paste it: it carries on from here.", "ok")
         return version
 
     def copy_map(self):

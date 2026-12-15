@@ -16,7 +16,13 @@ export const api: Api = {
   async init() {
     if (params.has('pending')) setTimeout(() => api.load_text('x'), 50)
     if (params.has('results')) setTimeout(() => emit('output', turn()), 50)
-    return { workspace: params.has('nows') ? null : ws, mode: 0, back: 0, watch: true,
+    const todo = params.has('nows') ? undefined : { goal: 'Write the Q3 summary and export it to PDF', items: [
+      { text: 'Read notes.md and the sales workbook', state: 'done' as const },
+      { text: 'Write summary.md', state: 'doing' as const },
+      { text: 'Fix the revenue formula in build.py', state: 'todo' as const },
+      { text: 'Export the report to PDF through Word', state: 'todo' as const },
+    ] }
+    return { workspace: params.has('nows') ? null : ws, mode: 0, back: 0, watch: true, todo,
              theme: (params.get('theme') || 'light') as Theme }
   },
   async set_mode() {},
@@ -44,6 +50,7 @@ export const api: Api = {
   async undo() { note('Undid turn 7', 'undo', '### SHOTGUN NOTE: the user undid turn 7.') },
   async copy_instructions() { note('Agent instructions v1a2b3c', 'instructions', '### SHOTGUN INSTRUCTIONS (v1a2b3c)') },
   async copy_session() { note('Session', 'prompt', '### SHOTGUN SESSION') },
+  async copy_handoff() { note('Continue in new chat', 'handoff', '### SHOTGUN SESSION') },
   async copy_map() { note('Workspace map', 'context', '### SHOTGUN CONTEXT: workspace map') },
   async copy_text() {},
   async pick_files() { return [{ path: 'C:\\Users\\me\\Downloads\\sales.xlsx', name: 'sales.xlsx', inside: false, exists: true }] },

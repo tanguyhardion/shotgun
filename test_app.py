@@ -30,6 +30,13 @@ class DescribeTest(unittest.TestCase):
         d = self.one('@@READ path="a.txt"')
         self.assertEqual((d["mode"], d["group"], d["target"]), ("info", "read", "a.txt"))
 
+    def test_todo(self):
+        d = self.one('@@TODO goal="x"\n[x] a\n[ ] b\n@@END')
+        self.assertEqual((d["mode"], d["group"], d["stats"], d["head"]), ("todo", "read", "1/2 done", "TASK LIST: x"))
+        self.assertEqual(d["target"], "x")
+        self.assertEqual(self.one("@@TODO\n[ ] a\n@@END")["target"], "task list")
+        self.assertEqual(d["body"], "[x] a\n[ ] b")
+
     def test_will_fail(self):
         d = self.one('@@EDIT path="missing.txt"\n@@OLD\na\n@@NEW\nb\n@@END')
         self.assertTrue(d["fails"])

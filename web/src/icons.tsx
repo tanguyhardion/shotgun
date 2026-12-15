@@ -24,6 +24,10 @@ const PATHS = {
   book: <><path d="M5 5.5A1.5 1.5 0 0 1 6.5 4H19v14H6.5A1.5 1.5 0 0 0 5 19.5z" /><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3" /></>,
   search: <><circle cx="11" cy="11" r="6" /><path d="m15.5 15.5 4 4" /></>,
   open: <path d="M13.5 4.5h6v6M19.5 4.5 11 13M18 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10" />,
+  list: <path d="M9.5 6.5h10M9.5 12h10M9.5 17.5h10M4.5 6.5h1M4.5 12h1M4.5 17.5h1" />,
+  next: <><path d="M4.5 12h12" /><path d="m12.5 7 5 5-5 5" /></>,
+  circle: <circle cx="12" cy="12" r="7" />,
+  dot: <><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none" /></>,
   chat: <path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4 3.5v-3.5a2 2 0 0 1-1.5-2z" />,
 }
 export type IconName = keyof typeof PATHS
