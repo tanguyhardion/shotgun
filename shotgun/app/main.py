@@ -27,7 +27,7 @@ def main():
     w, h, x, y = window_geometry()
     saved = valid_placement(api._cfg.get("window"))
     window = webview.create_window("Shotgun", str(UI), js_api=api, width=w, height=h, x=x, y=y,
-                                   min_size=(min(960, w), min(600, h)), maximized=bool(saved and saved["max"]),
+                                   min_size=(min(480, w), min(480, h)), maximized=bool(saved and saved["max"]),
                                    background_color=BG[theme], text_select=True)
     api._window = window
     track_placement(window, saved, lambda p: api._set_cfg("window", p))

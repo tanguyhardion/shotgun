@@ -307,13 +307,35 @@
   @media (max-width: 1100px) {
     .app { grid-template-columns: 232px minmax(0, 1fr); }
     .brand { width: auto; }
-    .watch label { display: none; }
+    .watch label { display: none !important; }   /* over its own utility class */
     .sidebar::before, .statusbar::before { left: 228px; }
     .ws-trigger { max-width: 180px; }
     .actionbar-hint { display: none; }
   }
   @media (max-height: 640px) {
     .steps { display: none; }
+  }
+  @media (max-width: 900px) {
+    /* the approval tabs drop to their own row; the review panes stack */
+    .app { grid-template-rows: auto minmax(0, 1fr) 32px; }
+    .topbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 12px; padding: 12px 16px; }
+    .topbar > .approval { grid-row: 2; grid-column: 1 / -1; justify-self: center; }
+    .topbar-end { grid-column: 3; grid-row: 1; }
+    .split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); margin: 0 16px; }
+    .actions { border-right: 0; border-bottom: 1px solid var(--line); }
+    .view-head, .actionbar, .callout { flex-wrap: wrap; }
+    .view-center { padding: 20px 16px; overflow-x: hidden; }
+    .steps { display: none; }
+  }
+  @media (max-width: 640px) {
+    /* one column: the views on top, the sidebar scrolling under them */
+    .app { grid-template-areas: 'top' 'main' 'side' 'status'; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 3fr) minmax(0, 2fr) 32px; }
+    .sidebar { border-right: 0; border-top: 1px solid var(--line); overflow-y: auto; }
+    .sidebar::before, .statusbar::before { display: none; }
+    .side-section.grow, .side-section.todo-section { flex: none; }
+    .brand span { display: none; }
+    .view:not(.view-center) { overflow-y: auto; }
+    .split { flex: 1 0 340px; }
   }
 }
 
