@@ -88,8 +88,9 @@ class Composer:
         if self._uia is None:
             try:
                 import clr
-                clr.AddReference("UIAutomationClient")
-                clr.AddReference("UIAutomationTypes")
+                # full names: pythonnet 3.2 doesn't find these .NET Framework assemblies by short name
+                for name in ("UIAutomationClient", "UIAutomationTypes"):
+                    clr.AddReference(name + ", Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35")
                 import System
                 from System.Windows import Automation as A
                 self._uia = (A, System)

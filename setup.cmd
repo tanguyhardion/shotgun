@@ -1,6 +1,6 @@
 @echo off
 rem Shotgun setup and launcher. Double-click it, or run it from a terminal.
-rem 1. Creates .venv with Python 3.10+ if it isn't there yet.
+rem 1. Creates .venv with Python 3.10+ if it isn't there yet, or again if its Python is gone.
 rem 2. Installs requirements.txt and requirements-optional.txt into it (skipped when nothing changed).
 rem 3. Downloads the document skills if the skills folder is missing.
 rem 4. Launches Shotgun.
@@ -10,7 +10,10 @@ cd /d "%~dp0"
 set "VPY=.venv\Scripts\python.exe"
 
 rem ---- 1. virtual environment
-if exist "%VPY%" goto :venv_ok
+if not exist "%VPY%" goto :make_venv
+"%VPY%" -c "" >nul 2>&1 && goto :venv_ok
+echo The Python that .venv was made with is gone, for example after an upgrade.
+:make_venv
 echo Creating the virtual environment in .venv ...
 set "PYCMD="
 where py >nul 2>&1 && py -3 -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>&1 && set "PYCMD=py -3"
@@ -23,7 +26,7 @@ if not defined PYCMD (
     echo ^(tick "Add python.exe to PATH"^), then run setup.cmd again.
     goto :fail
 )
-%PYCMD% -m venv .venv
+%PYCMD% -m venv --clear .venv
 if errorlevel 1 (
     echo Could not create the virtual environment.
     goto :fail

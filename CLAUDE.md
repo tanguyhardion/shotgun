@@ -31,8 +31,8 @@ skills/                  fetched by get_skills.ps1, not in git
 ## Commands
 ```powershell
 cd web; npm ci; npm run build              # type-check the page and rebuild ui/ (needs Node.js)
-.\setup.cmd                                # create .venv if missing, install both requirements, fetch skills if missing, launch
-.\shotgun.cmd                              # just launch, from .venv (runs setup.cmd if there's no .venv)
+.\setup.cmd                                # create .venv if missing or broken, install both requirements, fetch skills if missing, launch
+.\shotgun.cmd                              # just launch, from .venv (runs setup.cmd if there's no working .venv)
 python -m pip install -r requirements.txt  # pywebview, for the window
 python -m shotgun                          # run the app (--debug opens the WebView devtools)
 python -m unittest discover tests -v       # tests (stdlib only), from the repository root

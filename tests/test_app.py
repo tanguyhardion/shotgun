@@ -1,13 +1,16 @@
 """Tests for the window's bridge code that doesn't need a window (stdlib only)."""
+import sys
 import tempfile
 import time
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
 from unittest import mock
 
 from shotgun import app, core
 from shotgun.app import chat, config, delivery
 from shotgun.app.clipboard import digest
+from shotgun.app.focus import Composer
 
 
 class PathsTest(unittest.TestCase):
@@ -15,6 +18,13 @@ class PathsTest(unittest.TestCase):
         # the app finds these relative to the package: a moved file breaks the window, not the tests
         for p in (config.UI, config.ICON, config.CHAT_JS, config.TEMPLATE):
             self.assertTrue(p.is_file(), p)
+
+
+class ComposerTest(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32" and find_spec("clr"), "needs pythonnet on Windows")
+    def test_ui_automation_loads(self):
+        # a failure here is silent in the app: pasting back just stops finding the message box
+        self.assertTrue(Composer()._load())
 
 
 class DescribeTest(unittest.TestCase):
