@@ -20,9 +20,10 @@ export function Help() {
             <h3>The loop</h3>
             <ol>
               <li>The AI writes an <code>@@ACTIONS</code> block in the chat: read this file, edit that one, run this script…</li>
-              <li>You click the code block's <b>copy</b> button. Shotgun sees it on the clipboard and comes to the front.</li>
+              <li>You click the code block's <b>copy</b> button. Shotgun sees it on the clipboard and comes to the front.
+                With the <b>chat window</b> open, you skip this: Shotgun takes the block itself when the answer finishes.</li>
               <li>You review each action (diffs for edits, full code for scripts), then <b>Run turn</b> or <b>Reject…</b> with a reason.</li>
-              <li>The results go on your clipboard. Paste them back into the chat, and the AI carries on.</li>
+              <li>The results go on your clipboard. Paste them back into the chat (or let Shotgun do it), and the AI carries on.</li>
             </ol>
 
             <h3>Getting started</h3>
@@ -50,6 +51,8 @@ export function Help() {
             <h3>After a run (sidebar)</h3>
             <p><b>Copy</b> puts the results on the clipboard and switches back to the chat. <b>Paste</b> also pastes them into the
               message box. <b>Send</b> pastes and presses Enter for you: with Auto all, the loop runs hands-free.</p>
+            <p>Clicking the chat's copy button takes the cursor out of its message box, so Shotgun puts it back before pasting.
+              If it can't find the box, it types nothing and asks you to click the box and press <kbd>Ctrl</kbd>+<kbd>V</kbd>.</p>
 
             <h3>Safety</h3>
             <ul>
@@ -70,6 +73,16 @@ export function Help() {
             <h3>Nothing happens when I copy a block?</h3>
             <p>Check that <b>Watch clipboard</b> is on (top right) and that the copied text contains <code>@@ACTIONS</code>.
               If the AI wrote it oddly, say so in the chat: Shotgun's error message tells it what went wrong.</p>
+
+            <h3>The chat window doesn't pick up a block?</h3>
+            <ul>
+              <li>Only answers that finish while the window is open count, and only once the AI has stopped writing. Blocks already
+                in the chat are skipped on purpose: copy one by hand to run it.</li>
+              <li>The block must end with a <code>@@DONE</code> line. If the AI left it out, ask it to resend the block.</li>
+              <li>Some sign-ins (Google's, notably) refuse windows like this one. Email and password or Microsoft sign-in work.</li>
+              <li>If your chat site changed its layout, copying the block still works. Tell whoever maintains Shotgun, with the
+                chat page saved from your usual browser (<kbd>Ctrl</kbd>+<kbd>S</kbd>).</li>
+            </ul>
           </div>
           <GlassDialogFooter>
             <button type="button" className="dialog-btn solid" autoFocus onClick={() => cmd.setHelp(false)}>Got it</button>
