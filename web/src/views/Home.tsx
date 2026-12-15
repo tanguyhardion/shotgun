@@ -33,14 +33,27 @@ export const Setup = () => (
   </section>
 )
 
+/** The loop, as the Results setting (copy, paste, send) makes it. */
 const STEPS = [
-  { word: 'Copy', title: 'the session', text: 'Paste it into a new chat with your agent, plus your task.' },
-  { word: 'Grab', title: "the AI's block", text: "Use the code block's copy button. Shotgun picks it up." },
-  { word: 'Run', title: 'after review', text: 'Results land on your clipboard. Paste them back.' },
+  [
+    { word: 'Copy', title: 'the session', text: 'Paste it into a new chat with your agent, plus your task.' },
+    { word: 'Grab', title: "the AI's block", text: "Use the code block's copy button. Shotgun picks it up." },
+    { word: 'Run', title: 'after review', text: 'Results land on your clipboard and Shotgun switches back to the chat. Paste them.' },
+  ],
+  [
+    { word: 'Copy', title: 'the session', text: 'Paste it into a new chat with your agent, plus your task.' },
+    { word: 'Grab', title: "the AI's block", text: "Use the code block's copy button. Shotgun picks it up." },
+    { word: 'Run', title: 'after review', text: "Shotgun pastes the results into the chat's message box. You press Enter." },
+  ],
+  [
+    { word: 'Copy', title: 'the session', text: "Paste it into a new chat with your task. In Shotgun's chat window, your first message carries it." },
+    { word: 'Grab', title: "the AI's block", text: "Use the code block's copy button. Shotgun picks it up." },
+    { word: 'Run', title: 'and repeat', text: 'Shotgun pastes and sends the results, so the AI carries on by itself.' },
+  ],
 ]
 
 export function Idle() {
-  const { watch } = useStore()
+  const { watch, back } = useStore()
   return (
     <section className="view view-center">
       <h1>{watch ? 'Waiting for an action block.' : 'Clipboard watching is off.'}</h1>
@@ -59,7 +72,7 @@ export function Idle() {
         </GlassButton>
       </div>
       <ol className="steps">
-        {STEPS.map((step) => (
+        {(STEPS[back] ?? STEPS[0]).map((step) => (
           <li key={step.word}>
             <b>{step.word}</b>
             <strong>{step.title}</strong>
