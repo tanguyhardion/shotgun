@@ -1,5 +1,5 @@
 // A block waiting for approval, or running.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { GlassButton, GlassSlideToConfirm } from '@/components/liquid-glass'
 import { Checkbox } from '@/components/liquid-glass/controls/Checkbox'
@@ -155,6 +155,9 @@ function Ask({ a, i }: { a: Action; i: number }) {
   const { answers, running, theme } = useStore()
   const ans = answers[i] ?? { picked: [], other: '' }
   const opts = a.options ?? []
+  // The glass box keeps its own checked state. Clicking the picked option of a single-choice
+  // question unticks the box but leaves the answer as it was, so the boxes are remounted to match.
+  const [resync, setResync] = useState(0)
   return (
     <div className="ask" data-skipped={ans.skipped || undefined}>
       <p className="ask-q">{a.question}</p>
@@ -164,16 +167,20 @@ function Ask({ a, i }: { a: Action; i: number }) {
       {opts.length > 0 && (
         <div className="ask-opts" role="group" aria-label={a.question}>
           {opts.map((o, k) => {
-            const on = ans.picked.includes(o)
+            const on = !ans.skipped && ans.picked.includes(o)
             // The row picks too; the glass box handles its own clicks and keys, so they stop there.
             return (
               <div key={k} className="ask-opt" data-on={on || undefined} aria-disabled={running || undefined}
                 onClick={() => !running && cmd.pick(i, o)}>
                 <span className="ask-key">{k + 1}</span>
                 <span className="ask-box" onClick={(e) => e.stopPropagation()}>
-                  <Checkbox key={theme} label="" size="sm" checked={on} disabled={running}
+                  <Checkbox key={`${theme}:${resync}`} label="" size="sm" checked={on} disabled={running}
                     shape={a.multi ? 'rounded' : 'circle'} color={theme === 'dark' ? '#6e80dc' : '#232c5c'}
-                    onChange={(next) => next !== on && cmd.pick(i, o)} />
+                    onChange={(next) => {
+                      if (next === on) return
+                      if (!next && !a.multi) setResync((n) => n + 1)    // a single choice stays picked
+                      else cmd.pick(i, o)
+                    }} />
                 </span>
                 <span className="ask-text">{o}</span>
               </div>
