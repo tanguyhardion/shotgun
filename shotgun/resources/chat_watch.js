@@ -4,9 +4,9 @@
 // Shotgun's results into the message box (window.__shotgun.reply, called from Python), after any
 // pictures the AI asked to see (window.__shotgun.picture).
 //
-// With Send as the Results setting (window.__shotgun.auto, set from Python), the first message the
-// user sends in a new chat gets Shotgun's session message put in front of it (window.pywebview.api.session),
-// so there's nothing to copy: the user just writes the task.
+// The first message the user sends in a new chat gets Shotgun's session message put in front of it
+// (window.pywebview.api.session; empty when it doesn't apply), so there's nothing to copy: the user
+// just writes the task.
 //
 // Only blocks from answers that finish while it watches: a block counts once the page is "armed" (the
 // user sent a message, or a block was seen streaming in), it is the last block on the page, it ends
@@ -37,7 +37,6 @@
     handled: new WeakMap(),   // block element -> the text it had when looked at: each AI message is offered once
     armedAt: 0, href: location.href,
     last: null,         // {el, text, changed}: the last block on the page as seen at the previous poll
-    auto: false,        // put the session message in front of a new chat's first message
     starting: false,    // doing that right now
     started: false,     // done for this chat
     reply, picture,
@@ -132,10 +131,10 @@
     ![...document.querySelectorAll('pre, code')].some((el) => (el.textContent || '').trimStart().startsWith('@@ACTIONS'))
   const typed = (el) => (el.tagName === 'TEXTAREA' ? el.value : el.innerText || '').replace(/\u00a0/g, ' ')
 
-  /** The user sends (a real Enter or click, not ours): if Send mode is on and this is a new chat,
+  /** The user sends (a real Enter or click, not ours): if this is a new chat,
    * hold the message, ask Shotgun for the session message, put it in front, then send. True if held. */
   function start(e, el) {
-    if (!S.auto || !e.isTrusted || !el) return false
+    if (!e.isTrusted || !el) return false
     if (S.starting) { e.preventDefault(); e.stopImmediatePropagation(); return true }
     const text = typed(el)
     if (!text.trim() || text.trimStart().startsWith('### SHOTGUN') || !fresh()) return false

@@ -20,8 +20,8 @@ export function Help() {
             <h3>The loop</h3>
             <ol>
               <li>The AI writes an <code>@@ACTIONS</code> block in the chat: read this file, edit that one, run this script…</li>
-              <li>You click the code block's <b>copy</b> button. Shotgun sees it on the clipboard and comes to the front.
-                With the <b>chat window</b> open, you skip this: Shotgun takes the block itself when the answer finishes.</li>
+              <li>In the <b>chat window</b>, Shotgun takes the block itself when the answer finishes. In your usual browser,
+                you click the code block's <b>copy</b> button: Shotgun sees it on the clipboard and comes to the front.</li>
               <li>You review each action (diffs for edits, full code for scripts), then <b>Run turn</b> or <b>Reject…</b> with a reason.</li>
               <li>The results go on your clipboard. Paste them back into the chat, or let Shotgun paste or send them (<b>Results</b>, in the sidebar), and the AI carries on.</li>
             </ol>
@@ -32,7 +32,9 @@ export function Help() {
               <li><b>Once:</b> click <b>Copy agent instructions</b> and paste them into a saved agent, project or gem in your AI,
                 so every chat with it knows the protocol. When the AI says its instructions are out of date (Shotgun changed), copy them again and update the agent;
                 if someone else set up the agent you use, tell them instead.</li>
-              <li><b>Each chat:</b> click <b>Copy session</b>, paste it into a new chat with that agent, and write your task after it.</li>
+              <li><b>Each chat:</b> click <b>Open chat</b> (sidebar), start a new chat with that agent in that window and just write
+                your task: Shotgun puts the session message in front of it. That's the easiest way, with nothing to copy.
+                In your usual browser instead, click <b>Copy session</b>, paste it into a new chat and write your task after it.</li>
             </ol>
 
             <h3>Approval mode (top bar)</h3>
@@ -46,11 +48,11 @@ export function Help() {
 
             <h3>Chat window (sidebar)</h3>
             <p><b>Open chat</b> shows your AI chat (your company's LibreChat, say) in a Shotgun window. Give its address the
-              first time and sign in once. From then on, Shotgun picks up the AI's block as soon as its answer finishes, with
-              no copying, and hands the results back in that window as the <b>Results</b> setting says. Blocks already in the chat
-              are never picked up: copy one by hand to run it again.</p>
-            <p>With <b>Send</b> (Results), you don't need <b>Copy session</b> either: start a new chat in that window and
-              just write your task. Shotgun puts the session message in front of your first message and sends both.</p>
+              first time and sign in once. In that window you copy nothing: start a new chat and write your task, and Shotgun
+              puts the session message in front of your first message. It picks up the AI's block as soon as its answer
+              finishes, and hands the results back in that window as the <b>Results</b> setting says.</p>
+            <p>Blocks already in the chat are never picked up: copy one by hand to run it again. Pasting the session yourself
+              still works too: Shotgun doesn't add it twice.</p>
 
             <h3>Results (sidebar)</h3>
             <p>What Shotgun does with the results of a turn. <b>Copy</b> puts them on the clipboard and switches back to the chat,

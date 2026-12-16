@@ -86,13 +86,21 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <section className="side-section">
-        <GlassButton material="tinted" size="lg" className="w-full bg-(--fill) text-white disabled:bg-(--muted)! disabled:text-(--ink-3)! disabled:opacity-100!" disabled={off} onClick={cmd.prompt}
-          icon={<Icon name="copy" />} iconPosition="start">
-          Copy session
-        </GlassButton>
+        {/* the main button, unless the chat window is open: that adds the session by itself */}
+        {s.chat.open ? (
+          <GlassButton size="lg" className="w-full" disabled={off} onClick={cmd.prompt}
+            icon={<Icon name="copy" />} iconPosition="start">
+            Copy session
+          </GlassButton>
+        ) : (
+          <GlassButton material="tinted" size="lg" className="w-full bg-(--fill) text-white disabled:bg-(--muted)! disabled:text-(--ink-3)! disabled:opacity-100!" disabled={off} onClick={cmd.prompt}
+            icon={<Icon name="copy" />} iconPosition="start">
+            Copy session
+          </GlassButton>
+        )}
         <p className="side-hint">
-          {s.chat.open && s.back === 2
-            ? 'Not needed in the chat window with Send: start a new chat there and just write your task.'
+          {s.chat.open
+            ? 'Not needed in the chat window: just write your task in a new chat there.'
             : 'Paste it into a new chat with your agent, then add your task.'}
         </p>
         <nav className="side-nav">
@@ -113,13 +121,13 @@ export function Sidebar() {
         <h2 className="side-title">Chat window</h2>
         <nav className="side-nav !mt-0">
           <button onClick={() => void cmd.openChat()}
-            title={s.chat.url ? s.chat.url : 'Open your AI chat in a Shotgun window: blocks are picked up without copying'}>
+            title={s.chat.url ? s.chat.url : 'Open your AI chat in a Shotgun window: nothing to copy, neither the session nor the blocks'}>
             <Icon name="open" />{s.chat.open ? 'Show chat' : 'Open chat'}
           </button>
         </nav>
         <p className="side-hint">
           {s.chat.url ? <>{host(s.chat.url)} · <button type="button" className="side-link" onClick={() => void cmd.openChat(true)}>Change</button></>
-                      : 'Your AI chat in a Shotgun window: blocks are picked up as answers finish.'}
+                      : 'Your AI chat in a Shotgun window: nothing to copy. The easiest way to use Shotgun.'}
         </p>
       </section>
 

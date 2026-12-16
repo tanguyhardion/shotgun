@@ -54,8 +54,9 @@ export async function boot(bridge: Api) {
   home({
     ready: true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, watch: st.watch, todo: st.todo ?? state.todo, procs: st.procs ?? [], chat: st.chat ?? state.chat,
     status: {
-      msg: st.workspace ? 'Ready. Copy the session to start a chat, or copy an @@ACTIONS block.'
-                        : 'Choose a workspace folder to start.',
+      msg: !st.workspace ? 'Choose a workspace folder to start.'
+         : st.chat?.open ? 'Ready. Start a new chat in the chat window and write your task.'
+         : 'Ready. Copy the session to start a chat, or copy an @@ACTIONS block.',
       kind: 'ready',
     },
   })

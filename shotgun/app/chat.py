@@ -83,7 +83,6 @@ class ChatWindow:
                 win.run_js(CHAT_JS.read_text("utf-8"))
             except Exception:
                 pass
-            self._chat_auto()
 
         def closed():
             self._chat, self._chat_hwnd, self._via_chat = None, 0, False
@@ -91,6 +90,7 @@ class ChatWindow:
                 self._cfg["chat_open"] = False
                 self._save_cfg()
                 self._emit("chat", self._chat_info())
+                self._status("Chat window closed: copy the session and the AI's blocks from your browser.", "idle")
 
         win.events.shown += shown
         win.events.loaded += loaded
@@ -98,6 +98,7 @@ class ChatWindow:
         self._cfg["chat_open"] = True
         self._save_cfg()
         self._emit("chat", self._chat_info())
+        self._status("Chat window open: start a new chat there and write your task. Nothing to copy.", "ready")
         return self._chat_info()
 
     def _show_chat(self) -> bool:
@@ -117,21 +118,11 @@ class ChatWindow:
             return False
         return here == urllib.parse.urlsplit(self._cfg.get("chat_url", "")).hostname
 
-    def _chat_auto(self):
-        """Tell the chat page whether to put the session message in front of a new chat's first
-        message: with Send as the Results setting, the loop needs no copying at all."""
-        if self._chat is not None:
-            on = json.dumps(self._cfg.get("back") == "send")
-            try:
-                self._chat.run_js(f"window.__shotgun && (window.__shotgun.auto = {on})")
-            except Exception:
-                pass
-
     def _chat_session(self) -> str:
-        """The session message, for the first message of a new chat in the chat window (Send mode).
-        Empty when it doesn't apply: the page then sends the message as it is."""
-        if (self._chat is None or self._cfg.get("back") != "send" or not self._ws
-                or not self._on_chat_site()):
+        """The session message, for the first message of a new chat in the chat window, whatever
+        the Results setting: in that window, nothing needs copying. Empty when it doesn't apply
+        (no workspace, not the chat site): the page then sends the message as it is."""
+        if self._chat is None or not self._ws or not self._on_chat_site():
             return ""
         try:
             _, version = core.build_instructions(TEMPLATE)

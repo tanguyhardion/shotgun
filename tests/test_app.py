@@ -209,10 +209,7 @@ class ChatWindowTest(unittest.TestCase):
         self.api._status = mock.MagicMock()
         self.assertEqual(self.api._chat_session(), "")             # no chat window
         self.api.open_chat("https://chat.example.com")
-        self.api._cfg["back"] = "paste"
-        self.assertEqual(self.api._chat_session(), "")             # only in Send mode
-        self.api.set_back(2)
-        self.assertIn("window.__shotgun.auto = true", self.api._chat.js[-1])
+        self.api._cfg["back"] = "copy"                             # whatever the Results setting
         self.api._chat.url = "https://login.example.org/"
         self.assertEqual(self.api._chat_session(), "")             # not the chat site
         self.api._chat.url = "https://chat.example.com/c/new"
@@ -222,8 +219,6 @@ class ChatWindowTest(unittest.TestCase):
         self.assertIn(str(root), text)
         self.api._clip.set.assert_not_called()                     # straight into the chat, not the clipboard
         self.assertEqual(self.api._ws._state().get("chat_start"), self.api._ws._state().get("turn", 0))
-        self.api.set_back(0)
-        self.assertIn("window.__shotgun.auto = false", self.api._chat.js[-1])
 
     def test_copy_picture_stays_in_the_workspace(self):
         root = Path(self.tmp.name)

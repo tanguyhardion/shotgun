@@ -160,7 +160,6 @@ class Api(ChatWindow, Delivery, ContextCopies):
     def set_back(self, i: int):
         self._cfg["back"] = BACK[max(0, min(int(i), 2))]
         self._save_cfg()
-        self._chat_auto()
 
     def set_watch(self, on: bool):
         self._cfg["watch"] = bool(on)
@@ -191,7 +190,9 @@ class Api(ChatWindow, Delivery, ContextCopies):
         self._save_cfg()
         self._emit("todo", self._todo())
         self._send_procs(force=True)
-        self._status("Workspace set. Next: copy the session and paste it into a new chat with your agent.", "ready")
+        self._status("Workspace set. Next: " + ("start a new chat in the chat window and write your task."
+                                                if self._chat is not None else
+                                                "copy the session and paste it into a new chat with your agent."), "ready")
         return self._ws_info()
 
     def open_workspace(self):

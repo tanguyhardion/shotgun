@@ -35,16 +35,15 @@ export const Setup = () => (
 
 type Step = { word: string; title: string; text: string }
 
-/** The loop as it goes: with or without the chat window (how the block arrives), and by the
- *  Results setting (0 copy, 1 paste, 2 send: what happens to the results). */
+/** The steps the user takes: with the chat window open there's nothing to copy (it adds the session
+ *  and takes the blocks), without it the user copies both. The Results setting (0 copy, 1 paste,
+ *  2 send) decides the last step. */
 function steps(chat: boolean, back: number): Step[] {
-  const start: Step = chat && back === 2
-    ? { word: 'Start', title: 'a new chat', text: 'Just write your task in the chat window. Shotgun puts the session in front of it.' }
-    : { word: 'Copy', title: 'the session', text: chat
-        ? 'Paste it into a new chat in the chat window, plus your task.'
-        : 'Paste it into a new chat with your agent, plus your task.' }
+  const start: Step = chat
+    ? { word: 'Write', title: 'your task', text: 'In a new chat in the chat window. Shotgun adds the session in front of it.' }
+    : { word: 'Copy', title: 'the session', text: 'Paste it into a new chat with your agent, plus your task.' }
   const grab: Step = chat
-    ? { word: 'Grab', title: 'done for you', text: "Shotgun takes the AI's block as soon as its answer finishes." }
+    ? { word: 'Review', title: "the AI's block", text: "Shotgun brings it here as soon as the AI's answer finishes." }
     : { word: 'Grab', title: "the AI's block", text: "Use the code block's copy button. Shotgun picks it up." }
   const run: Step = [
     { word: 'Run', title: 'after review', text: chat
@@ -63,13 +62,20 @@ export function Idle() {
       <h1>{chat.open ? "Waiting for the AI's answer." : watch ? 'Waiting for an action block.' : 'Clipboard watching is off.'}</h1>
       <p className="lead">
         {chat.open
-          ? <>Shotgun takes the <code>@@ACTIONS</code> block from the chat window when the answer finishes.</>
+          ? <>Nothing to copy: Shotgun takes the <code>@@ACTIONS</code> block from the chat window when the answer finishes.</>
           : watch
-            ? <>Copy an <code>@@ACTIONS</code> block in your AI chat and review it here.</>
-            : <>Turn on <b>Watch clipboard</b>, or read the clipboard after copying a block.</>}
+            ? <>Copy an <code>@@ACTIONS</code> block in your AI chat and review it here.
+                Or skip the copying: open your chat in Shotgun's window.</>
+            : <>Turn on <b>Watch clipboard</b>, or read the clipboard after copying a block.
+                Or skip the copying: open your chat in Shotgun's window.</>}
       </p>
       <div className="stage">
         <Grid />
+        {!chat.open && (
+          <GlassButton size="lg" icon={<Icon name="open" />} iconPosition="start" onClick={() => void cmd.openChat()}>
+            Open chat
+          </GlassButton>
+        )}
         <GlassButton size="lg" icon={<Icon name="clip" />} iconPosition="start" onClick={cmd.readClipboard}>
           Read clipboard
         </GlassButton>
