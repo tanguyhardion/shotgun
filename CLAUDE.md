@@ -66,7 +66,7 @@ A locked-down work laptop: Microsoft Office is installed, only pip packages can 
 
 ## Windows gotchas
 - PowerShell runs as `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <base64 UTF-16LE>`. Scripts over about 7000 characters go to a temporary `.ps1` file because of the command-line length limit. A UTF-8 output prelude is prepended. Errors may arrive as CLIXML on stderr; `_clean_clixml` decodes them.
-- Python scripts run as `python -X utf8 <tmpfile>` with the workspace as the current folder. `python_exe()` avoids `pythonw.exe`, which has no console.
+- Python scripts run as `python -X utf8 <tmpfile>` with the workspace as the current folder. `python_exe()` picks a global Python (PATH, or the venv's base interpreter), falling back to the interpreter Shotgun runs in (the `.venv`); it avoids `pythonw.exe`, which has no console. `detect_environment` asks that same interpreter which libraries it has. READ's own extraction still runs in-process, so it uses the `.venv` libraries.
 - Timeouts kill the whole process tree with `taskkill /T /F`.
 - Text files keep their encoding (BOM, cp1252 fallback) and their line endings (CRLF or LF) through EDIT and WRITE.
 - Skill folders contain paths over 260 characters, so copy them with `robocopy`, not `Copy-Item`.

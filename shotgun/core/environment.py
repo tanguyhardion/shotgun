@@ -46,14 +46,38 @@ def find_office() -> str | None:
     return f"{', '.join(found)}{f' ({ver})' if ver else ''}" if found else None
 
 
+def _installed_modules(mods: list[str], py: str) -> set[str]:
+    """Which modules the script interpreter `py` can import (asks it; falls back to this process)."""
+    code = "import importlib.util as u,sys;print(' '.join(m for m in sys.argv[1:] if u.find_spec(m)))"
+    try:
+        c, out, _, _, _ = run_process([py, "-c", code, *mods], Path.cwd(), 30)
+        if c == 0:
+            return set(out.split())
+    except OSError:
+        pass
+    return {m for m in mods if importlib.util.find_spec(m)}
+
+
+def _python_version(py: str) -> str:
+    try:
+        c, out, _, _, _ = run_process([py, "-c", "import platform;print(platform.python_version())"], Path.cwd(), 15)
+        if c == 0 and out.strip():
+            return out.strip()
+    except OSError:
+        pass
+    return platform.python_version()
+
+
 def detect_environment(settings: Settings | None = None) -> str:
     s = settings or Settings()
     libs = [("docx", "python-docx"), ("openpyxl", "openpyxl"), ("pptx", "python-pptx"),
             ("pdfplumber", "pdfplumber"), ("pypdf", "pypdf"), ("fitz", "PyMuPDF (fitz)"),
             ("pandas", "pandas"), ("PIL", "Pillow"), ("reportlab", "reportlab"),
             ("matplotlib", "matplotlib"), ("pdf2image", "pdf2image"), ("win32com", "pywin32 (win32com)")]
-    have = [n for m, n in libs if importlib.util.find_spec(m)]
-    missing = [n for m, n in libs if not importlib.util.find_spec(m)]
+    py = python_exe()
+    found = _installed_modules([m for m, _ in libs], py)
+    have = [n for m, n in libs if m in found]
+    missing = [n for m, n in libs if m not in found]
     ps_ver = "unknown"
     try:
         code, out, _, _, _ = run_process([s.powershell, "-NoProfile", "-NonInteractive", "-Command",
@@ -67,7 +91,7 @@ def detect_environment(settings: Settings | None = None) -> str:
     return "\n".join([
         f"- OS: Windows {platform.release()} (build {platform.version()}). No Linux tools, no WSL.",
         f"- PowerShell {ps_ver} ({s.powershell}.exe)",
-        f"- Python {platform.python_version()} at {python_exe()}",
+        f"- Python {_python_version(py)} at {py}",
         f"- Python libraries installed: {', '.join(have) or 'none'}",
         f"- Not installed: {', '.join(missing) or 'none'}",
         "- Other tools: " + "; ".join(f"{k}: {v if v else 'not found'}" for k, v in tools.items()),
