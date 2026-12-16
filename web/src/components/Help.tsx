@@ -23,7 +23,7 @@ export function Help() {
               <li>You click the code block's <b>copy</b> button. Shotgun sees it on the clipboard and comes to the front.
                 With the <b>chat window</b> open, you skip this: Shotgun takes the block itself when the answer finishes.</li>
               <li>You review each action (diffs for edits, full code for scripts), then <b>Run turn</b> or <b>Reject…</b> with a reason.</li>
-              <li>The results go on your clipboard. Paste them back into the chat (or let Shotgun do it), and the AI carries on.</li>
+              <li>The results go on your clipboard. Paste them back into the chat, or let Shotgun paste or send them (<b>Results</b>, in the sidebar), and the AI carries on.</li>
             </ol>
 
             <h3>Getting started</h3>
@@ -39,7 +39,7 @@ export function Help() {
             <ul>
               <li><b>Ask:</b> every turn waits for you. Start here.</li>
               <li><b>Auto read-only:</b> turns that only read files run on their own.</li>
-              <li><b>Auto all:</b> everything runs as soon as it's copied, scripts included. Only if you trust the task.</li>
+              <li><b>Auto all:</b> everything runs as soon as it arrives (copied, or from the chat window), scripts included. Only if you trust the task.</li>
             </ul>
             <p>Questions (<code>@@ASK</code>) and plans (<code>@@PLAN</code>) always wait for you, whatever the mode. Pick an option (<kbd>1</kbd>–<kbd>8</kbd>) or type an answer;
               or <b>Skip question</b> (<kbd>S</kbd>) and the AI goes on without it, saying what it assumed.</p>
@@ -47,14 +47,16 @@ export function Help() {
             <h3>Chat window (sidebar)</h3>
             <p><b>Open chat</b> shows your AI chat (your company's LibreChat, say) in a Shotgun window. Give its address the
               first time and sign in once. From then on, Shotgun picks up the AI's block as soon as its answer finishes, with
-              no copying, and puts the results in the chat's message box as <b>After a run</b> says. Blocks already in the chat
+              no copying, and hands the results back in that window as the <b>Results</b> setting says. Blocks already in the chat
               are never picked up: copy one by hand to run it again.</p>
-            <p>With <b>Send</b> (After a run), you don't need <b>Copy session</b> either: start a new chat in that window and
+            <p>With <b>Send</b> (Results), you don't need <b>Copy session</b> either: start a new chat in that window and
               just write your task. Shotgun puts the session message in front of your first message and sends both.</p>
 
-            <h3>After a run (sidebar)</h3>
-            <p><b>Copy</b> puts the results on the clipboard and switches back to the chat. <b>Paste</b> also pastes them into the
-              message box. <b>Send</b> pastes and presses Enter for you: with Auto all, the loop runs hands-free.</p>
+            <h3>Results (sidebar)</h3>
+            <p>What Shotgun does with the results of a turn. <b>Copy</b> puts them on the clipboard and switches back to the chat,
+              with the cursor in its message box: you press <kbd>Ctrl</kbd>+<kbd>V</kbd>. <b>Paste</b> also pastes them; you press
+              <kbd>Enter</kbd>. <b>Send</b> pastes and sends them for you: with Auto all, the loop runs hands-free.
+              This works the same in the chat window and in your usual browser.</p>
             <p>Clicking the chat's copy button takes the cursor out of its message box, so Shotgun puts it back before pasting.
               If it can't find the box, it types nothing and asks you to click the box and press <kbd>Ctrl</kbd>+<kbd>V</kbd>.</p>
 

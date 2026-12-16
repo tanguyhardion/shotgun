@@ -332,9 +332,12 @@ class Api(ChatWindow, Delivery, ContextCopies):
             self._send_procs()
             self._copy(text, f"Turn {turn}", "turn", ok=ok, turn=turn,
                        pictures=[{"name": p.name, "path": str(p)} for p in self._pictures])
-            pics = " Add the picture too (Copy picture)." if self._pictures else ""
+            back = self._cfg.get("back", BACK[0])
+            then = {"paste": "Shotgun pastes them into the chat: press Enter there.",
+                    "send": "Shotgun sends them to the AI."}.get(back, "Paste them into the AI chat.")
+            pics = " Add the picture too (Copy picture)." if self._pictures and back == BACK[0] else ""
             self._status(("Done" if ok else "Done, with a failure") +
-                         ": results are on the clipboard. Paste them into the AI chat." + pics, "ok" if ok else "error")
+                         ": results are on the clipboard. " + then + pics, "ok" if ok else "error")
             self._hand_back()
         threading.Thread(target=work, daemon=True).start()
         return True

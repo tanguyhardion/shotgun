@@ -211,7 +211,7 @@ export const cmd = {
     if (change || !state.chat.url) {
       const got = await ask({
         title: 'Your chat site',
-        text: "The address of the AI chat you use, e.g. your company's LibreChat. It opens in a Shotgun window: sign in once, then Shotgun picks up the AI's action blocks as its answers finish, and puts the results in the message box.",
+        text: "The address of the AI chat you use, e.g. your company's LibreChat. It opens in a Shotgun window: sign in once, then Shotgun picks up the AI's action blocks as its answers finish, and hands the results back there as the Results setting says.",
         ok: change ? 'Save' : 'Open chat',
         input: { placeholder: state.chat.url || 'https://chat.example.com' },
       })

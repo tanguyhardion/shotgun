@@ -1,12 +1,16 @@
 # Shotgun
 
-Shotgun lets a web-only AI (ChatGPT, Claude, or anything else on a web platform) work on files on your Windows PC in a Claude Code-like loop. The AI writes an **action block**; you copy it; Shotgun shows it to you, runs it after you approve, and puts the results on your clipboard so you can paste them back.
+Shotgun lets a web-only AI (ChatGPT, Claude, or anything else on a web platform) work on files on your Windows PC in a Claude Code-like loop. The AI writes an **action block**; Shotgun shows it to you, runs it after you approve, and hands the results back to the chat.
 
 ```
-AI chat ──@@ACTIONS block──▶ (copy) ──▶ Shotgun: preview → approve → run in workspace
-   ▲                                                         │
-   └──────────── (paste) ◀── results on your clipboard ◀─────┘
+AI chat ──@@ACTIONS block──▶ (copied, or taken  ──▶ Shotgun: preview → approve → run in workspace
+   ▲                          by the chat window)                                  │
+   └──── results: on the clipboard (Copy), pasted (Paste), or pasted and sent (Send) ◀┘
 ```
+
+There are two ways to use it, and the **Results** setting (Copy, Paste or Send) works with both:
+- **Your usual browser:** you click the code block's copy button; Shotgun picks the block up from the clipboard.
+- **The chat window:** your AI chat opens in a Shotgun window, which takes each block by itself as soon as the AI's answer finishes. With Send, you don't even copy the session message: the loop needs no copying at all.
 
 ## Setup
 **Quick way:** install Python 3.10 or newer, then double-click `setup.cmd`. It creates a virtual environment in `.venv` (if there isn't a working one, for example after a Python upgrade), installs both requirements files into it, downloads the skills if they're missing, and starts Shotgun. The first run takes several minutes, mostly for pandas and PyMuPDF. Later runs skip the install unless a requirements file changed, so `setup.cmd` also works as the everyday launcher. To just start Shotgun, without the checks, double-click `shotgun.cmd` (it runs `setup.cmd` if there's no working `.venv`).
@@ -42,9 +46,9 @@ python -m shotgun
    The instructions carry a version (`v1a2b3c`). Each session message carries the current one too, so when the two differ (Shotgun's prompt or skills changed), the AI says so at the start of the chat: whoever set up the agent copies the instructions again and updates it. That works the same when one person maintains an agent shared with others.
 4. When the AI answers with an action block, click the code block's **copy** button. Shotgun picks it up from the clipboard, comes to the front and lists each action for review. Step through them with ↑/↓: edits and overwrites show as a diff with line numbers, scripts show the full code, and actions that will fail as written are flagged before you run anything.
 5. Click **Run turn** (Ctrl+Enter), or **Reject…** with a reason for the AI. When the AI asks you something (`@@ASK`), click an option (or press 1–8) or type your own answer, then **Send answer**. Don't want to answer? **Skip question** (or S): the AI goes on without it and says what it assumed. When it proposes a plan (`@@PLAN`), **Approve plan**, with an optional note, or **Send back…** with what to change. Questions and plans always wait for you, whatever the approval mode.
-6. The results are copied for you and shown action by action. Paste them into the chat, or set **After a run** to Paste or Send to have Shotgun do it (clicking the chat's copy button takes the cursor out of its message box, so Shotgun puts it back first; if it can't find the box, it types nothing and asks you to click it and press Ctrl+V). Repeat until the AI says it's done.
+6. The results are copied for you and shown action by action. Paste them into the chat, or set **Results** (sidebar) to Paste or Send to have Shotgun do it (clicking the chat's copy button takes the cursor out of its message box, so Shotgun puts it back first; if it can't find the box, it types nothing and asks you to click it and press Ctrl+V). Repeat until the AI says it's done.
 
-**Chat window (no copying):** click **Open chat** in the sidebar and give your chat's address (your company's LibreChat, ChatGPT, Claude…). It opens in a Shotgun window; sign in once and the login is kept. From then on, Shotgun picks up the AI's block by itself as soon as its answer finishes, and puts the results in that window's message box as **After a run** says (Paste, or Send for a hands-free loop with Auto all). With **Send**, you can skip **Copy session** too: start a new chat in that window and just write your task; Shotgun puts the session message in front of your first message as it's sent. Only blocks from answers that finish while the window is open are picked up, never ones already in the chat; to run an old block again, copy it. The chat can only offer blocks to Shotgun: they go through the same review as copied ones. Some sign-ins (Google's, notably) refuse windows like this one; email/password and Microsoft sign-ins work. The login is stored in `%LOCALAPPDATA%\Shotgun\WebView`. If a block isn't picked up, check that it ends with a `@@DONE` line (ask the AI to resend it if not); copying it still works either way.
+**Chat window (no copying):** click **Open chat** in the sidebar and give your chat's address (your company's LibreChat, ChatGPT, Claude…). It opens in a Shotgun window; sign in once and the login is kept. From then on, Shotgun picks up the AI's block by itself as soon as its answer finishes, and hands the results back in that window as the **Results** setting says (Copy, Paste, or Send for a hands-free loop with Auto all). With **Send**, you can skip **Copy session** too: start a new chat in that window and just write your task; Shotgun puts the session message in front of your first message as it's sent. Only blocks from answers that finish while the window is open are picked up, never ones already in the chat; to run an old block again, copy it. The chat can only offer blocks to Shotgun: they go through the same review as copied ones. Some sign-ins (Google's, notably) refuse windows like this one; email/password and Microsoft sign-ins work. The login is stored in `%LOCALAPPDATA%\Shotgun\WebView`. If a block isn't picked up, check that it ends with a `@@DONE` line (ask the AI to resend it if not); copying it still works either way.
 
 **Long tasks:** the AI keeps a task list (`@@TODO`) that shows in the sidebar. When a chat's context fills up, click **Continue in new chat**: it copies a session message with the goal, the task list, the files changed and what each turn did, so a new chat with the agent picks up where the old one stopped. (Shotgun counts a chat from your last **Copy session** or **Continue in new chat**.)
 
@@ -82,7 +86,7 @@ To give the AI files, you can:
 
 Actions run in order. When one fails, the changes and scripts after it are skipped (read-only actions still run), and the results tell the AI why.
 
-**Pictures (ATTACH):** with **Paste** or **Send** (After a run), Shotgun pastes the picture into the chat's message box, then the results, in one message. With **Copy**, or if the chat doesn't take it, use **Copy picture** in the results and paste it yourself. With an ordinary browser, Shotgun pastes PNG files (any picture once Pillow is installed); the chat window takes PNG, JPEG, GIF and WebP.
+**Pictures (ATTACH):** with **Paste** or **Send** (Results), Shotgun pastes the picture into the chat's message box, then the results, in one message. With **Copy**, or if the chat doesn't take it, use **Copy picture** in the results and paste it yourself. With an ordinary browser, Shotgun pastes PNG files (any picture once Pillow is installed); the chat window takes PNG, JPEG, GIF and WebP.
 
 **Git:** when the workspace is in a Git repository and Git is installed, the session message includes its branch, uncommitted changes and last commits. Elsewhere, `DIFF` uses Shotgun's own backups instead.
 

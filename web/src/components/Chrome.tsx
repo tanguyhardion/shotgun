@@ -14,7 +14,7 @@ const tip = (label: string, title: string) => <span className="seg-label" title=
 const MODES = [
   { value: '0', label: tip('Ask', 'Review every turn before it runs') },
   { value: '1', label: tip('Auto read-only', 'Turns that only read run on their own; anything else waits for you') },
-  { value: '2', label: tip('Auto all', "Every turn runs as soon as it's copied, scripts included") },
+  { value: '2', label: tip('Auto all', 'Every turn runs as soon as it arrives, scripts included') },
 ]
 const BACK = [
   { value: '0', label: tip('Copy', 'Results go on the clipboard and Shotgun switches back to the chat; you paste them') },
@@ -90,7 +90,11 @@ export function Sidebar() {
           icon={<Icon name="copy" />} iconPosition="start">
           Copy session
         </GlassButton>
-        <p className="side-hint">Paste it into a new chat with your agent, then add your task.</p>
+        <p className="side-hint">
+          {s.chat.open && s.back === 2
+            ? 'Not needed in the chat window with Send: start a new chat there and just write your task.'
+            : 'Paste it into a new chat with your agent, then add your task.'}
+        </p>
         <nav className="side-nav">
           <button disabled={off} onClick={cmd.handoff} title="When this chat's context is full: a session message for a new chat that carries on the task (goal, task list, files changed, the turns so far)">
             <Icon name="next" />Continue in new chat
@@ -109,7 +113,7 @@ export function Sidebar() {
         <h2 className="side-title">Chat window</h2>
         <nav className="side-nav !mt-0">
           <button onClick={() => void cmd.openChat()}
-            title={s.chat.url ? s.chat.url : 'Open your AI chat in a Shotgun window: no more copying blocks and pasting results'}>
+            title={s.chat.url ? s.chat.url : 'Open your AI chat in a Shotgun window: blocks are picked up without copying'}>
             <Icon name="open" />{s.chat.open ? 'Show chat' : 'Open chat'}
           </button>
         </nav>
@@ -120,7 +124,7 @@ export function Sidebar() {
       </section>
 
       <section className="side-section">
-        <h2 className="side-title">After a run</h2>
+        <h2 className="side-title">Results</h2>
         <GlassTabs
           key={s.theme}
           aria-label="What Shotgun does with results"

@@ -242,7 +242,7 @@ class RunAnswersTest(unittest.TestCase):
 
     def setUp(self):
         a = self.api = app.Api.__new__(app.Api)
-        a._lock, a._busy, a._settings, a._pictures = mock.MagicMock(), False, None, []
+        a._lock, a._busy, a._settings, a._pictures, a._cfg = mock.MagicMock(), False, None, [], {}
         a._ws = mock.MagicMock()
         a._ws.next_turn.return_value = 1
         a._emit = a._status = mock.MagicMock()
