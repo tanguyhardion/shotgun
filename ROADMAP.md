@@ -31,6 +31,10 @@ Tick items here as they ship.
 - [ ] **Allow rules,** like Claude Code's permissions ("always run READ, LIST, GLOB, GREP, SKILL"), instead of three global modes.
 - [ ] **Risk flags on scripts.** Highlight paths outside the workspace, `Remove-Item -Recurse`, network calls and registry writes.
 
+## 5. Bigger bets (future)
+- [ ] **Projects.** Today a workspace is one folder. A project is one or more folders worked on together, with the path guard, the session header, memory and history covering all of them.
+- [ ] **Browser control.** Like Claude Code driving a browser: the AI opens and drives Shotgun's built-in browser in a separate window (one the user picks, or one the AI opens): click, type, navigate, read the page, take screenshots. A very big feature and a hard one: it needs a new family of actions, a way to see the page (text or screenshots through ATTACH), and approval rules for what the AI may click.
+
 ## Out of reach
 - **Parallel subagents.** One chat, one loop. Two chats on two workspaces work, with no coordination.
 - **Fully unattended work.** Auto-paste gets close, but chat sites stall or ask for captchas: someone has to watch.
