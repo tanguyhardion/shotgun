@@ -142,6 +142,8 @@
   .steps b { font: 400 38px/1.1 var(--font-display); }
   .steps strong { margin: 4px 0; font-weight: 600; }
   .steps span { font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+  .steps .step-text { display: grid; }
+  .steps .step-text > span { grid-area: 1 / 1; }
 
   .view-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 20px 24px 14px; }
   .view-head h1 { margin: 0; font: 400 28px/1.15 var(--font-display); letter-spacing: -.01em; }

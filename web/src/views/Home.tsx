@@ -84,11 +84,19 @@ export function Idle() {
         </GlassButton>
       </div>
       <ol className="steps">
-        {steps(chat.open, back).map((step) => (
+        {/* every Results mode's text is laid out in the same cell, only the current one shown,
+            so switching modes never changes the height (which would shift the centered view) */}
+        {steps(chat.open, back).map((step, i) => (
           <li key={step.word}>
             <b>{step.word}</b>
             <strong>{step.title}</strong>
-            <span>{step.text}</span>
+            <span className="step-text">
+              {[0, 1, 2].map((b) => (
+                <span key={b} aria-hidden={b !== back} className={b === back ? undefined : 'invisible'}>
+                  {steps(chat.open, b)[i].text}
+                </span>
+              ))}
+            </span>
           </li>
         ))}
       </ol>
