@@ -36,6 +36,9 @@
     seen: new Set(),    // texts of blocks already on the page or offered: they don't arm the page as they stream
     handled: new WeakMap(),   // block element -> the text it had when looked at: each AI message is offered once
     armedAt: 0, href: location.href,
+    sentAt: 0,          // when the user last sent a message from this chat
+    sentText: '',       // the end of that message
+    check: false,       // the address changed while its answer was awaited: is this still that chat?
     last: null,         // {el, text, changed}: the last block on the page as seen at the previous poll
     starting: false,    // doing that right now
     started: false,     // done for this chat
@@ -112,22 +115,28 @@
 
   // ---- arming: a message was sent from this page
   const arm = () => { S.armedAt = Date.now() }
+  const flat = (t) => (t || '').replace(/\s+/g, ' ').trim()
+  const sent = (el) => {
+    S.armedAt = S.sentAt = Date.now()
+    if (el) S.sentText = flat(typed(el)).slice(-80)
+  }
   addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !(e.target instanceof Element) || !editable(e.target)) return
     if (start(e, e.target)) return
-    arm()
+    sent(e.target)
   }, true)
   addEventListener('click', (e) => {
     const b = e.target instanceof Element && e.target.closest('button')
     if (!(b && (b.type === 'submit' || SEND_WORDS.test(words(b)) || first(KNOWN.send) === b))) return
     if (start(e, box())) return
-    arm()
+    sent(box())
   }, true)
-  addEventListener('submit', arm, true)
+  addEventListener('submit', () => sent(box()), true)
 
   // ---- a new chat's first message: the session message goes in front of it
-  /** No message in this chat yet: not started from here, none by the known sites' selectors, no @@ACTIONS block. */
-  const fresh = () => !S.started && !document.querySelector(KNOWN.user.concat(KNOWN.ai).join(', ')) &&
+  /** No message in this chat yet: not started from here, no user message by the known sites' selectors,
+   * no @@ACTIONS block. AI messages don't count: an agent or a project may open a new chat with a greeting. */
+  const fresh = () => !S.started && !document.querySelector(KNOWN.user.join(', ')) &&
     ![...document.querySelectorAll('pre, code')].some((el) => (el.textContent || '').trimStart().startsWith('@@ACTIONS'))
   const typed = (el) => (el.tagName === 'TEXTAREA' ? el.value : el.innerText || '').replace(/\u00a0/g, ' ')
 
@@ -158,11 +167,15 @@
   // ---- the watch
   function tick() {
     const now = Date.now()
-    if (location.href !== S.href) {           // another chat: start over, unless this is a new chat
-      const was = new URL(S.href).pathname     // getting its address after its first message (/ -> /c/id)
-      const fresh = /^\/?$|\/new\/?$/.test(was) || location.pathname.startsWith(was.replace(/\/?$/, '/'))
-      if (!fresh || now - S.armedAt > ARM_KEEP) S.armedAt = 0
-      if (!fresh) S.started = false
+    if (location.href !== S.href) {           // another chat: start over, unless this is the chat just
+      const was = new URL(S.href).pathname     // written in getting its address (/ -> /c/id, /g/x -> /g/x/c/id,
+      const blank = (p) => /^\/?$|\/new\/?$/.test(p)   // a project's or agent's page -> /chat/id, maybe only
+      const here = location.pathname          // once the answer is finished)
+      const same = here === was || S.sentAt && !blank(here) &&
+        (blank(was) || here.startsWith(was.replace(/\/?$/, '/')))
+      // anything else is another chat, unless the page turns out to show the message just sent
+      if (!same && S.armedAt && S.sentAt && !blank(here)) S.check = now - S.sentAt < ARM_KEEP ? 'soon' : 'late'
+      else if (!same) S.armedAt = S.sentAt = 0, S.started = false, S.check = false
       S.href = location.href
       S.last = null
     }
@@ -180,6 +193,17 @@
     // by element, not text: the AI may send the very same block again in a new message
     if (S.handled.get(cur.el) === k || !done(cur.text) || now - prev.changed < QUIET || generating()) return
     all.forEach((b) => { S.handled.set(b.el, key(b.text)); S.seen.add(key(b.text)) })
+    if (S.check) {
+      // by the last user message; on a site whose messages it can't find, by how soon the address changed
+      const users = document.querySelectorAll(KNOWN.user.join(', '))
+      const lastUser = users[users.length - 1]
+      const ok = lastUser ? flat(lastUser.innerText || lastUser.textContent).includes(S.sentText) : S.check === 'soon'
+      S.check = false
+      if (!ok) {
+        S.armedAt = S.sentAt = 0
+        S.started = false
+      }
+    }
     if (!S.armedAt) return                     // there before we looked: history
     const api = window.pywebview && window.pywebview.api
     if (!(api && api.offer)) { S.handled.delete(cur.el); return }   // the bridge isn't up yet: next poll
@@ -257,9 +281,9 @@
     let tries = 0
     const send = () => {
       const b = sendButton(el)
-      if (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') { arm(); b.click(); return }
+      if (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') { sent(el); b.click(); return }
       if (b && ++tries < 75) { setTimeout(send, 400); return }    // no Send button at all: Enter now
-      arm()
+      sent(el)
       el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }))
     }
     setTimeout(send, 400)
