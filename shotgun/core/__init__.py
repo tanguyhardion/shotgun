@@ -18,7 +18,7 @@ Everything callers need is re-exported here: `from shotgun import core; core.par
 from .background import BACKGROUND, Background
 from .constants import (ALL_ACTIONS, BG_MAX, INTERACTIVE, MARKER, MEMORY_FILE, OUT_DIR, OWN_MARKERS,
                         PICTURE_EXT, READ_ONLY, ROOT_DIR, SHOTGUN_DIR, TEMPLATE, Settings)
-from .environment import detect_environment, find_office, find_soffice
+from .environment import cached_environment, detect_environment, find_office, find_soffice, warm_environment
 from .errors import ActionError, ParseError
 from .extract import extract_lines
 from .git import git_section, in_git_repo
@@ -37,7 +37,7 @@ __all__ = ["ALL_ACTIONS", "BACKGROUND", "BG_MAX", "INTERACTIVE", "MARKER", "MEMO
            "OUT_DIR", "OWN_MARKERS", "PICTURE_EXT", "READ_ONLY", "ROOT_DIR", "SHOTGUN_DIR",
            "TEMPLATE", "Action", "ActionError", "ActionList", "Background", "build_context",
            "build_handoff", "build_instructions", "build_session_header", "build_session_prompt",
-           "detect_environment", "extract_lines", "find_office", "find_soffice", "format_todo",
+           "cached_environment", "detect_environment", "warm_environment", "extract_lines", "find_office", "find_soffice", "format_todo",
            "git_section", "in_git_repo", "list_skills", "load_todo", "looks_like_block",
            "needs_user", "parse", "parse_error_message", "parse_todo", "ParseError", "preview",
            "project_memory", "prune_snapshots", "rejection_message", "Runner", "Settings",

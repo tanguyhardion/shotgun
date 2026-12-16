@@ -5,6 +5,7 @@ import importlib.util
 import os
 import platform
 import shutil
+import threading
 from pathlib import Path
 
 from .constants import Settings
@@ -96,3 +97,29 @@ def detect_environment(settings: Settings | None = None) -> str:
         f"- Not installed: {', '.join(missing) or 'none'}",
         "- Other tools: " + "; ".join(f"{k}: {v if v else 'not found'}" for k, v in tools.items()),
     ])
+
+
+_cache: dict = {"key": None, "text": ""}
+_cache_lock = threading.Lock()
+
+
+def cached_environment(settings: Settings | None = None, refresh: bool = False) -> str:
+    """detect_environment, remembered: the checks start programs, so they take seconds, and the answer only
+    changes when the setup does (the key: the PowerShell setting, the script Python, PATH). Concurrent
+    callers wait for one run instead of starting their own. refresh=True re-checks, e.g. after a pip install."""
+    s = settings or Settings()
+    with _cache_lock:
+        key = (s.powershell, python_exe(), os.environ.get("PATH", ""))
+        if refresh or _cache["key"] != key:
+            _cache["text"], _cache["key"] = detect_environment(s), key
+        return _cache["text"]
+
+
+def warm_environment(settings: Settings | None = None, refresh: bool = False):
+    """Run cached_environment in the background, silently, so the next session message doesn't wait for it."""
+    def work():
+        try:
+            cached_environment(settings, refresh)
+        except Exception:
+            pass        # the session message runs the check itself and reports what fails
+    threading.Thread(target=work, daemon=True).start()

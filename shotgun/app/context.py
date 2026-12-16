@@ -29,6 +29,7 @@ class ContextCopies:
         _, version = core.build_instructions(TEMPLATE)
         self._copy(core.build_session_header(self._ws, version, self._settings), "Session", "prompt")
         self._ws.mark_chat_start()
+        core.warm_environment(self._settings, refresh=True)     # so a library installed since shows up next time
         self._status("Session copied. Start a new chat with your agent, paste it, then add your task.", "ok")
         return version
 

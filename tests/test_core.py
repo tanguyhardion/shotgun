@@ -747,6 +747,19 @@ class GitTests(Base):
 
 
 class OfficeDetectionTests(unittest.TestCase):
+    def test_environment_is_checked_once_until_refreshed_or_the_setup_changes(self):
+        from shotgun.core import environment as env
+        env._cache.update(key=None, text="")
+        with mock.patch.object(env, "detect_environment", side_effect=["one", "two", "three"]) as d, \
+                mock.patch.object(env, "python_exe", return_value="py"):
+            self.assertEqual(core.cached_environment(), "one")
+            self.assertEqual(core.cached_environment(), "one")
+            self.assertEqual(d.call_count, 1)
+            self.assertEqual(core.cached_environment(refresh=True), "two")
+            with mock.patch.dict("os.environ", {"PATH": "elsewhere"}):
+                self.assertEqual(core.cached_environment(), "three")
+        env._cache.update(key=None, text="")
+
     def test_find_office(self):
         import winreg
         keys = {r"Excel.Application\CLSID", r"Word.Application\CLSID"}

@@ -6,7 +6,7 @@ import hashlib
 from pathlib import Path
 
 from .constants import MARKER, MEMORY_FILE, Settings
-from .environment import detect_environment
+from .environment import cached_environment
 from .errors import ActionError
 from .extract import extract_lines
 from .git import git_section
@@ -61,7 +61,7 @@ def build_session_header(ws: Workspace, version: str, settings: Settings | None 
         f"Workspace folder: {ws.root}",
         "",
         "## This computer",
-        detect_environment(settings),
+        cached_environment(settings),
         "",
         "## Workspace: top levels",
         workspace_map(ws),

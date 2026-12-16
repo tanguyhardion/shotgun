@@ -213,7 +213,7 @@ class ChatWindowTest(unittest.TestCase):
         self.api._chat.url = "https://login.example.org/"
         self.assertEqual(self.api._chat_session(), "")             # not the chat site
         self.api._chat.url = "https://chat.example.com/c/new"
-        with mock.patch("shotgun.core.session.detect_environment", return_value="Windows"):
+        with mock.patch("shotgun.core.session.cached_environment", return_value="Windows"):
             text = chat.ChatBridge(self.api).session()
         self.assertTrue(text.startswith(core.MARKER + " SESSION"))
         self.assertIn(str(root), text)
