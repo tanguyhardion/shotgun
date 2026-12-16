@@ -28,10 +28,10 @@ from .protocol import Action, ActionList, looks_like_block, needs_user, parse
 from .risk import script_risks
 from .runner import Runner
 from .session import (build_context, build_handoff, build_instructions, build_session_header,
-                      build_session_prompt, project_memory, workspace_map)
+                      build_session_prompt, chat_todo, project_memory, workspace_map)
 from .skills import list_skills, skills_summary
 from .text import truncate, truthy
-from .todo import format_todo, load_todo, parse_todo, todo_open
+from .todo import format_todo, load_todo, parse_todo, save_todo, todo_open
 from .undo import TurnRecord, prune_snapshots, undo_last
 from .workspace import Workspace
 
@@ -39,9 +39,9 @@ __all__ = ["ALL_ACTIONS", "BACKGROUND", "BG_MAX", "INTERACTIVE", "MARKER", "MEMO
            "OUT_DIR", "OWN_MARKERS", "PICTURE_EXT", "READ_ONLY", "ROOT_DIR", "SHOTGUN_DIR",
            "TEMPLATE", "Action", "ActionError", "ActionList", "Background", "build_context",
            "build_handoff", "build_instructions", "build_session_header", "build_session_prompt",
-           "cached_environment", "detect_environment", "warm_environment", "extract_lines", "find_office", "find_soffice", "format_todo",
+           "cached_environment", "chat_todo", "detect_environment", "warm_environment", "extract_lines", "find_office", "find_soffice", "format_todo",
            "git_section", "in_git_repo", "list_skills", "load_todo", "looks_like_block",
            "needs_user", "parse", "parse_error_message", "parse_todo", "ParseError", "preview",
-           "project_memory", "prune_snapshots", "rejection_message", "Runner", "script_risks", "Settings",
+           "project_memory", "prune_snapshots", "rejection_message", "Runner", "save_todo", "script_risks", "Settings",
            "skills_summary", "todo_open", "truncate", "truthy", "TurnRecord", "undo_last",
            "undo_message", "Workspace", "workspace_map"]

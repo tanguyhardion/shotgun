@@ -6,6 +6,7 @@ import { Sidebar, StatusBar, TopBar } from '@/components/Chrome'
 import { Dialogs } from '@/components/Dialogs'
 import { Help } from '@/components/Help'
 import { cmd, getState, useStore } from '@/state/store'
+import { History } from './views/History'
 import { Idle, Setup } from './views/Home'
 import { Results } from './views/Results'
 import { Review } from './views/Review'
@@ -60,6 +61,7 @@ export function App() {
           {s.ready && s.view === 'idle' && <Idle />}
           {s.view === 'review' && <Review />}
           {s.view === 'output' && <Results />}
+          {s.view === 'history' && <History />}
         </main>
         <StatusBar />
       </div>

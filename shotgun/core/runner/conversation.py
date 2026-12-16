@@ -1,13 +1,12 @@
 """Actions between the AI and the user rather than on files: ATTACH, SKILL, TODO, ASK, PLAN."""
 from __future__ import annotations
 
-import json
 
 from .. import skills
 from ..constants import TODO_MAX
 from ..errors import ActionError
 from ..text import read_text_file
-from ..todo import format_todo, load_todo, parse_todo
+from ..todo import format_todo, load_todo, parse_todo, save_todo
 
 
 class ConversationActions:
@@ -36,13 +35,13 @@ class ConversationActions:
         old = load_todo(self.ws)
         goal = a.attrs.get("goal", old["goal"] if items else "").strip()[:300]
         if not items:
-            (self.ws.meta / "todo.json").unlink(missing_ok=True)
+            save_todo(self.ws, {})
             return True, "task list cleared"
         if sum(1 for i in items if i["state"] == "doing") > 1:
             note = "\n(note: keep one item in progress [>] at a time)"
         else:
             note = ""
-        (self.ws.meta / "todo.json").write_text(json.dumps({"goal": goal, "items": items}), "utf-8")
+        save_todo(self.ws, {"goal": goal, "items": items})
         return True, "saved. " + format_todo({"goal": goal, "items": items}) + note
 
     def do_ask(self, a, rec):

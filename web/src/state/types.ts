@@ -27,6 +27,10 @@ export type Picture = { name: string; path: string }
 export type Output = { title: string; kind: string; ok: boolean; turn?: number; text: string; time: string; pictures?: Picture[] }
 export type PickedFile = { path: string; name: string; inside: boolean; exists: boolean }
 export type Theme = 'light' | 'dark'
+/** A past turn in the chat history. actions: [label, status] pairs. */
+export type PastTurn = { turn: number; time: string; summary: string; actions: [string, string][]; changed: string[] }
+export type PastChat = { id: number; current: boolean; title: string; started: string; ended: string; changed: string[]; turns: PastTurn[] }
+export type TurnDetail = { block: string; results: string }
 export type TodoItem = { text: string; state: 'todo' | 'doing' | 'done' }
 export type Todo = { goal: string; items: TodoItem[] }
 /** The chat window: the chat site's address, and whether the window is open. */
@@ -50,6 +54,9 @@ export type Api = {
   copy_instructions(): Promise<unknown>
   copy_session(): Promise<unknown>
   copy_handoff(): Promise<unknown>
+  chat_history(): Promise<PastChat[]>
+  history_turn(turn: number): Promise<TurnDetail | null>
+  resume_chat(chat: number): Promise<unknown>
   copy_map(): Promise<unknown>
   copy_text(text: string): Promise<unknown>
   copy_picture(path: string): Promise<boolean>
@@ -74,7 +81,7 @@ export type ModalRequest = {
 export type State = {
   ready: boolean
   ws: Workspace | null
-  view: 'setup' | 'idle' | 'review' | 'output'
+  view: 'setup' | 'idle' | 'review' | 'output' | 'history'
   pending: { actions: Action[]; turn?: number } | null
   /** Changes with every new block, so lists and the run control start over. */
   block: number
@@ -83,6 +90,8 @@ export type State = {
   /** Index of the action now running; null before a turn starts. */
   at: number | null
   history: Output[]
+  /** The workspace's past chats, for the History view; null while loading. */
+  chats: PastChat[] | null
   shown: Output | null
   watch: boolean
   mode: number

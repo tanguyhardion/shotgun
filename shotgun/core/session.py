@@ -75,16 +75,27 @@ def build_session_header(ws: Workspace, version: str, settings: Settings | None 
     ])
 
 
-def build_handoff(ws: Workspace, version: str, settings: Settings | None = None, max_turns=15) -> str:
+def chat_todo(ws: Workspace, chat: int) -> dict | None:
+    """The task list as a past chat left it; None when its turns weren't kept in full."""
+    turns = ws.chat_turns(chat)
+    detail = ws.turn_detail(turns[-1]["turn"]) if turns else None
+    return detail.get("todo") if detail else None
+
+
+def build_handoff(ws: Workspace, version: str, settings: Settings | None = None, max_turns=15,
+                  chat: int | None = None) -> str:
     """A session message for a new chat that carries on this chat's task: the goal and task list,
-    the files changed, and what the last turns did. For when a chat's context fills up."""
-    todo = load_todo(ws)
-    turns = ws.chat_turns()
+    the files changed, and what the last turns did. For when a chat's context fills up, or, with
+    `chat` (see Workspace.chats), to pick up a past one."""
+    past = chat is not None and chat != ws.chat_id()
+    turns = ws.chat_turns(chat)
+    todo = (chat_todo(ws, chat) or {"items": []}) if past else load_todo(ws)
     changed = list(dict.fromkeys(f for t in turns for f in t.get("changed", [])))
+    why = (f"picks up an earlier chat with Shotgun (last turn {turns[-1].get('time', '')}). Other chats may have "
+           "changed the files since") if past and turns else "carries on a task from an earlier chat with Shotgun that ran out of room"
     lines = ["## Continuing a task from an earlier chat",
-             "This chat carries on a task from an earlier chat with Shotgun that ran out of room. You don't have "
-             "its results: READ again what you need, and don't redo work that's done. Carry on with the next step "
-             "in your first reply. If the task isn't clear from what's below, ask the user."]
+             f"This chat {why}. You don't have its results: READ again what you need, and don't redo work that's done. "
+             "Carry on with the next step in your first reply. If the task isn't clear from what's below, ask the user."]
     lines.append(format_todo(todo) if todo.get("items") else "Task list: none was kept.")
     if changed:
         more = f" (+{len(changed) - 40} more)" if len(changed) > 40 else ""

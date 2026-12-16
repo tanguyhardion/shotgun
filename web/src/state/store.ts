@@ -3,13 +3,13 @@ import { useSyncExternalStore } from 'react'
 
 import { toast } from '@/components/liquid-glass/glass-toast'
 
-import type { Action, Answer, Api, Chat, ModalRequest, Output, PickedFile, Picture, Proc, State, Theme, Todo, TodoItem, Workspace } from './types'
+import type { Action, Answer, Api, Chat, ModalRequest, Output, PickedFile, TurnDetail, Picture, Proc, State, Theme, Todo, TodoItem, Workspace } from './types'
 
 export type * from './types'
 
 let state: State = {
   ready: false, ws: null, view: 'idle', pending: null, block: 0, sel: 0, running: false, at: null,
-  history: [], shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], chat: { url: '', open: false }, watch: true, mode: 0, back: 0, theme: 'light',   // as the page's CSS starts, until boot() applies the saved theme
+  history: [], chats: null, shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], chat: { url: '', open: false }, watch: true, mode: 0, back: 0, theme: 'light',   // as the page's CSS starts, until boot() applies the saved theme
   status: { msg: 'Starting…', kind: 'idle' }, modal: null, help: false,
 }
 const listeners = new Set<() => void>()
@@ -248,6 +248,13 @@ export const cmd = {
   select(i: number) {
     if (state.pending) set({ sel: Math.max(0, Math.min(i, state.pending.actions.length - 1)) })
   },
+  /** Opens the History view, reading the chats afresh. */
+  async showHistory() {
+    set({ view: 'history', chats: null })
+    set({ chats: await api.chat_history() })
+  },
+  historyTurn: (turn: number): Promise<TurnDetail | null> => api.history_turn(turn),
+  resume: (chat: number) => void api.resume_chat(chat).then(async () => set({ chats: await api.chat_history() })),
   showOutput: (o: Output) => set({ shown: o, view: 'output' }),
   closeOutput: () => home(),
   setMode(mode: number) { set({ mode }); void api.set_mode(mode) },

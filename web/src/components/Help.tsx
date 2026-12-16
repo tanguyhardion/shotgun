@@ -75,6 +75,8 @@ export function Help() {
             <h3>Handy</h3>
             <ul>
               <li><b>Continue in new chat:</b> when the chat gets too long, copies a summary (goal, task list, files changed) for a fresh chat.</li>
+              <li><b>Chat history:</b> the past chats in this folder, with each turn's block and results. <b>Resume in new chat</b>
+                copies a session message that carries on one of them, with its task list.</li>
               <li><b>Share files…</b> pastes a text extract of files into the chat. You can also just attach them to the chat.</li>
               <li><b>Activity</b> lists everything Shotgun copied this session; click one to see it or copy it again.</li>
               <li><b>Pictures:</b> when the AI asks to see one (a rendered page, a chart), Shotgun pastes it into the chat before the

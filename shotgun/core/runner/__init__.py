@@ -71,11 +71,6 @@ class Runner(FileActions, ChangeActions, DiffActions, ScriptActions, Conversatio
         if todo_open(todo) and not any(a.kind == "TODO" for a in actions):
             blocks.append("### " + format_todo(todo) + "\n(update it with @@TODO as you go)")
         changed = list(dict.fromkeys(self._changed))
-        try:
-            self.ws.add_history({"turn": turn, "time": time.strftime("%Y-%m-%d %H:%M"), "summary": summary,
-                                 "actions": done, "changed": changed[:200]})
-        except OSError:
-            pass
         text = (f"{MARKER} RESULTS (turn {turn}: {summary})\n\n" + "\n\n".join(blocks)
                 + "\n\n### END RESULTS: continue with the next @@ACTIONS block, or, if the task is done, "
                   "reply to the user with a summary and no block.")
@@ -83,6 +78,15 @@ class Runner(FileActions, ChangeActions, DiffActions, ScriptActions, Conversatio
         text = self._spill(text, self.s.max_total_chars)
         self._where = None
         self._log(turn, actions, text)
+        todo = load_todo(self.ws)
+        # the goal names the chat in the history, unless it's a finished list an earlier chat left behind
+        goal = todo["goal"] if todo_open(todo) or any(a.kind == "TODO" for a in actions) else ""
+        try:
+            self.ws.add_history({"turn": turn, "chat": self.ws.chat_id(), "time": time.strftime("%Y-%m-%d %H:%M"),
+                                 "summary": summary, "goal": goal, "actions": done, "changed": changed[:200]},
+                                {"block": getattr(actions, "source", ""), "results": text, "todo": todo})
+        except OSError:
+            pass
         return text, rec, not failed
 
     def _log(self, turn, actions, results):

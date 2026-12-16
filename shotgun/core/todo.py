@@ -37,5 +37,14 @@ def load_todo(ws) -> dict:
         return {"goal": "", "items": []}
 
 
+def save_todo(ws, todo: dict):
+    """Keep the list; an empty one removes the file."""
+    f = ws.meta / "todo.json"
+    if not todo.get("items"):
+        f.unlink(missing_ok=True)
+    else:
+        f.write_text(json.dumps({"goal": todo.get("goal", ""), "items": todo["items"]}), "utf-8")
+
+
 def todo_open(todo: dict) -> bool:
     return any(i["state"] != "done" for i in todo.get("items") or [])

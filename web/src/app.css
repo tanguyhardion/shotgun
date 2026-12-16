@@ -259,20 +259,27 @@
   .res summary:hover { background: var(--muted); }
   .res .st { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 50%; }
   .res .st .ico { width: 13px; height: 13px; stroke-width: 2.4; }
-  .res.ok .st { background: var(--ok-soft); color: var(--ok); }
-  .res.failed .st { background: var(--bad-soft); color: var(--bad); }
+  .res.ok > summary .st { background: var(--ok-soft); color: var(--ok); }
+  .res.failed > summary .st { background: var(--bad-soft); color: var(--bad); }
   .res.skipped { opacity: .7; }
-  .res.skipped .st { background: var(--muted); color: var(--ink-3); }
+  .res.skipped > summary .st { background: var(--muted); color: var(--ink-3); }
   .res .lbl { flex: 1; min-width: 0; font: 12.5px var(--font-mono); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
   .res .meta { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
   .res .chev { color: var(--ink-3); }
-  .res[open] .chev { rotate: 180deg; }
+  .res[open] > summary .chev { rotate: 180deg; }
   .res pre { margin: 0; max-height: 420px; overflow: auto; padding: 12px 16px 14px; border-top: 1px solid var(--line); background: var(--bg); font-size: 12px; line-height: 1.6; color: var(--ink-2); white-space: pre-wrap; word-break: break-word; }
   .res.failed pre { color: var(--ink); }
   .res pre .o-add { display: inline-block; min-width: 100%; color: var(--ok); background: var(--ok-soft); }
   .res pre .o-del { display: inline-block; min-width: 100%; color: var(--bad); background: var(--bad-soft); }
   .res pre .o-hunk { color: var(--info); }
   .res-foot { margin: 14px 0 0; font-size: 12px; color: var(--ink-3); }
+  /* the history: chats holding turns holding the same result blocks */
+  .res.chat > summary .st, .res:not(.ok, .failed, .skipped) > summary .st { background: var(--muted); color: var(--ink-3); }
+  .res.chat > summary .lbl { font: 13px var(--font-sans); }
+  .chat-body { padding: 10px 12px 12px; border-top: 1px solid var(--line); }
+  .chat-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 10px; font-size: 12px; color: var(--ink-2); }
+  .chat-bar > span { min-width: 0; overflow-wrap: anywhere; }
+  .side-nav button[aria-current] { background: var(--muted); color: var(--ink); }
   .raw { margin: 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); font-size: 12px; line-height: 1.6; color: var(--ink-2); white-space: pre-wrap; word-break: break-word; }
 
   /* -------------------------------------------------------------- dialog */

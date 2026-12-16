@@ -34,7 +34,8 @@ IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff"}
 TODO_MAX = 30                     # items in the task list
 ASK_MAX = 8                       # options in a question
 BG_MAX = 5                        # background processes running at once, per workspace
-HISTORY_KEEP = 100                # turns kept in .shotgun/history.json, for the hand-off
+HISTORY_KEEP = 200                # turns kept for the chat history (history.json, and history/ for each turn's text)
+HISTORY_DIR = "history"           # .shotgun/history: each turn's block and results
 
 
 @dataclass

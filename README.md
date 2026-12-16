@@ -52,6 +52,8 @@ python -m shotgun
 
 **Long tasks:** the AI keeps a task list (`@@TODO`) that shows in the sidebar. When a chat's context fills up, click **Continue in new chat**: it copies a session message with the goal, the task list, the files changed and what each turn did, so a new chat with the agent picks up where the old one stopped. (Shotgun counts a chat from your last **Copy session**, **Continue in new chat**, or new chat started in the chat window.)
 
+**Chat history** (sidebar) lists the workspace's past chats: each turn's actions, the AI's block, the results and the files changed. **Resume in new chat** copies the same kind of session message for one of them, and brings back its task list. The last 200 turns are kept in `.shotgun\history\`; undone turns leave it.
+
 **Background processes:** the AI can start a server or a long script with `background=true` and check on it later. Running ones are listed under **Background** in the sidebar, where **Stop** ends one. They all end when Shotgun closes.
 
 Everything Shotgun copied for the chat this session (turns, rejections, undo notes, prompts) is listed under **Activity** in the sidebar; click one to see it again or **Copy again**.

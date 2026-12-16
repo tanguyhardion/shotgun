@@ -2,8 +2,8 @@
 (window.pywebview.api.*), inherited ones included; Python pushes events to the page with _emit. Every
 attribute that isn't for the page starts with _, because pywebview exposes public attributes too.
 
-The chat window, handing results back, and the Copy buttons are mixins (chat.py, delivery.py,
-context.py); this module holds the state, the settings, the clipboard watcher and the turns."""
+The chat window, handing results back, the Copy buttons and the chat history are mixins (chat.py,
+delivery.py, context.py, history.py); this module holds the state, the settings, the clipboard watcher and the turns."""
 from __future__ import annotations
 
 import json
@@ -21,10 +21,11 @@ from .context import ContextCopies
 from .delivery import Delivery
 from .describe import describe
 from .focus import Composer, Focus
+from .history import ChatHistory
 from .window import system_theme, titlebar
 
 
-class Api(ChatWindow, Delivery, ContextCopies):
+class Api(ChatWindow, Delivery, ContextCopies, ChatHistory):
     """Methods JavaScript calls (window.pywebview.api.*). Public attributes are exposed too, so
     everything that isn't a method for the page is private."""
 

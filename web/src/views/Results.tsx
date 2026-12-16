@@ -74,7 +74,7 @@ export function Results() {
   )
 }
 
-function Block({ b, open }: { b: ResultBlock; open: boolean }) {
+export function Block({ b, open }: { b: ResultBlock; open: boolean }) {
   const state = b.status === 'ok' ? 'ok' : b.status === 'FAILED' ? 'failed' : 'skipped'
   const lines = b.out ? b.out.split('\n') : []
   // diff lines: all of an EDIT, WRITE or DIFF; in a script's output, only the part listing its changes

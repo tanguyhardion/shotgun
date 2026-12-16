@@ -63,6 +63,18 @@ export const api: Api = {
   async copy_instructions() { note('Agent instructions v1a2b3c', 'instructions', '### SHOTGUN INSTRUCTIONS (v1a2b3c)') },
   async copy_session() { note('Session', 'prompt', '### SHOTGUN SESSION') },
   async copy_handoff() { note('Continue in new chat', 'handoff', '### SHOTGUN SESSION') },
+  async chat_history() {
+    const turn = (n: number, time: string, actions: [string, string][], changed: string[] = []) =>
+      ({ turn: n, time, summary: `${actions.length}/${actions.length} actions ran, all ok`, actions, changed })
+    return [
+      { id: 6, current: true, title: 'Write the Q3 summary and export it to PDF', started: '2026-12-16 09:12', ended: '2026-12-16 09:40', changed: ['summary.md'],
+        turns: [turn(7, '2026-12-16 09:12', [['READ  notes.md', 'ok'], ['LIST  .', 'ok']]), turn(8, '2026-12-16 09:40', [['WRITE  summary.md', 'ok']], ['summary.md'])] },
+      { id: 0, current: false, title: 'Fix the revenue formula', started: '2026-12-14 16:02', ended: '2026-12-14 16:30', changed: ['build.py', 'sales.xlsx'],
+        turns: [turn(5, '2026-12-14 16:02', [['EDIT  build.py', 'FAILED'], ['PY  import openpyxl', 'SKIPPED']]), turn(6, '2026-12-14 16:30', [['PY  import openpyxl', 'ok']], ['build.py', 'sales.xlsx'])] },
+    ]
+  },
+  async history_turn(n) { return n === 5 ? null : { block: '@@ACTIONS\n@@READ path="notes.md"\n@@DONE', results: data.result } },
+  async resume_chat() { note('Resume chat', 'handoff', '### SHOTGUN SESSION') },
   async copy_map() { note('Workspace map', 'context', '### SHOTGUN CONTEXT: workspace map') },
   async copy_text() {},
   async copy_picture() { return true },

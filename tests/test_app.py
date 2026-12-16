@@ -224,6 +224,25 @@ class ChatWindowTest(unittest.TestCase):
         self.api._clip.set.assert_not_called()                     # straight into the chat, not the clipboard
         self.assertEqual(self.api._ws._state().get("chat_start"), self.api._ws._state().get("turn", 0))
 
+    def test_resume_chat_brings_back_its_task_list(self):
+        root = Path(self.tmp.name) / "ws"
+        root.mkdir()
+        ws = self.api._ws = core.Workspace(root)
+        self.api._settings, self.api._busy = core.Settings(), False
+        self.api._status = self.api._emit = lambda *a: None
+        runner = core.Runner(ws)
+        runner.run_turn(core.parse('@@ACTIONS\n@@TODO goal="Old task"\n[ ] a step\n@@END\n@@DONE'), ws.next_turn())
+        ws.mark_chat_start()
+        core.save_todo(ws, {})
+        chat_id = self.api.chat_history()[0]["id"]
+        self.assertIn("Old task", self.api.history_turn(1)["results"])
+        with mock.patch("shotgun.core.session.cached_environment", return_value="Windows"):
+            self.assertTrue(self.api.resume_chat(chat_id))
+        self.assertIn("Old task", self.api._out)
+        self.assertEqual(core.load_todo(ws)["goal"], "Old task")
+        self.assertEqual(ws.chat_id(), 1)                          # a new chat started
+        self.assertIsNone(self.api.resume_chat(99))
+
     def test_copy_picture_stays_in_the_workspace(self):
         root = Path(self.tmp.name)
         self.api._ws = core.Workspace(root)

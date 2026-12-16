@@ -107,6 +107,10 @@ export function Sidebar() {
           <button disabled={off} onClick={cmd.handoff} title="When this chat's context is full: a session message for a new chat that carries on the task (goal, task list, files changed, the turns so far)">
             <Icon name="next" />Continue in new chat
           </button>
+          <button disabled={off} onClick={() => void cmd.showHistory()} aria-current={s.view === 'history' || undefined}
+            title="Past chats in this workspace: what each turn did, and picking one up again">
+            <Icon name="book" />Chat history
+          </button>
           <button onClick={cmd.instructions}
             title="Paste them into your AI agent's instructions once, and again when the AI says they're out of date">
             <Icon name="chat" />Copy agent instructions

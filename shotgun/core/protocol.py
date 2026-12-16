@@ -60,6 +60,7 @@ class Action:
 class ActionList(list):
     """A parsed block: its actions, plus the options on its @@ACTIONS line."""
     keep_going = False
+    source = ""          # the block as the AI wrote it, @@ACTIONS to @@DONE, for the chat history
 
 
 ATTR_RE = re.compile(r'(\w+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|(\S+))')
@@ -142,6 +143,7 @@ def parse(text: str):
             i += 1
             continue
         if s.upper() == "@@DONE":
+            actions.source = "\n".join(lines[start:i + 1])
             break
         m = re.match(r"@@([A-Za-z]+)\b(.*)$", s)
         if not m:

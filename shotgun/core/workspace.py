@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 
-from .constants import HISTORY_KEEP, OLD_DIR, OUT_DIR, SHOTGUN_DIR, SKIP_DIRS
+from .constants import HISTORY_DIR, HISTORY_KEEP, OLD_DIR, OUT_DIR, SHOTGUN_DIR, SKIP_DIRS
 from .errors import ActionError
 
 
@@ -81,10 +81,37 @@ class Workspace:
         st["chat_start"] = st.get("turn", 0)
         (self.meta / "state.json").write_text(json.dumps(st), "utf-8")
 
-    def chat_turns(self) -> list[dict]:
-        """This chat's turns, oldest first, from .shotgun/history.json."""
-        start = self._state().get("chat_start", 0)
-        return [t for t in self.history() if t.get("turn", 0) > start]
+    def chat_id(self) -> int:
+        """A chat is named after the turn counter when it started."""
+        return self._state().get("chat_start", 0)
+
+    def chat_turns(self, chat: int | None = None) -> list[dict]:
+        """A chat's turns (this one's by default), oldest first, from .shotgun/history.json."""
+        current = self.chat_id()
+        chat = current if chat is None else chat
+
+        def of(t):      # turns recorded before chats were: the current chat's, or "earlier"
+            return t.get("chat", current if t.get("turn", 0) > current else 0)
+        return [t for t in self.history() if of(t) == chat]
+
+    def chats(self) -> list[dict]:
+        """The chats that have turns, the latest first."""
+        current = self.chat_id()
+        groups: dict[int, list] = {}
+        for t in self.history():
+            chat = t.get("chat", current if t.get("turn", 0) > current else 0)
+            groups.setdefault(chat, []).append(t)
+        out = []
+        for chat, turns in sorted(groups.items(), key=lambda g: g[1][-1].get("turn", 0), reverse=True):
+            goal = next((t["goal"] for t in reversed(turns) if t.get("goal")), "")
+            first = next((a[0] for a in turns[0].get("actions", [])), "")
+            out.append({"id": chat, "current": chat == current, "title": goal or first or "Chat",
+                        "started": turns[0].get("time", ""), "ended": turns[-1].get("time", ""),
+                        "changed": list(dict.fromkeys(f for t in turns for f in t.get("changed", []))),
+                        "turns": [{"turn": t["turn"], "time": t.get("time", ""), "summary": t.get("summary", ""),
+                                   "actions": t.get("actions", []), "changed": t.get("changed", [])}
+                                  for t in turns]})
+        return out
 
     def history(self) -> list[dict]:
         try:
@@ -92,12 +119,29 @@ class Workspace:
         except (ValueError, OSError):
             return []
 
-    def add_history(self, entry: dict):
+    def _detail_file(self, turn: int) -> Path:
+        return self.meta / HISTORY_DIR / f"turn{turn:04d}.json"
+
+    def turn_detail(self, turn: int) -> dict | None:
+        """A past turn's {"block", "results", "todo"}; None when it wasn't kept."""
+        try:
+            return json.loads(self._detail_file(turn).read_text("utf-8"))
+        except (ValueError, OSError):
+            return None
+
+    def add_history(self, entry: dict, detail: dict | None = None):
         h = [t for t in self.history() if t.get("turn") != entry["turn"]] + [entry]
         (self.meta / "history.json").write_text(json.dumps(h[-HISTORY_KEEP:]), "utf-8")
+        if detail is not None:
+            f = self._detail_file(entry["turn"])
+            f.parent.mkdir(exist_ok=True)
+            f.write_text(json.dumps(detail), "utf-8")
+        for t in h[:-HISTORY_KEEP]:
+            self._detail_file(t["turn"]).unlink(missing_ok=True)
 
     def drop_history(self, turn: int):
         """An undone turn leaves the history, so the hand-off doesn't report it."""
         h = self.history()
         if any(t.get("turn") == turn for t in h):
             (self.meta / "history.json").write_text(json.dumps([t for t in h if t.get("turn") != turn]), "utf-8")
+            self._detail_file(turn).unlink(missing_ok=True)

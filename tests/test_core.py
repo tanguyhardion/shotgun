@@ -425,9 +425,27 @@ class TodoAndHandoffTests(Base):
         self.assertNotIn("old.txt", h)                          # changed before the chat started
         self.assertIn("- turn 4: READ  nope.txt FAILED", h)
         self.assertNotIn('reply "Ready."', h)
+        # the history: every chat, the latest first, with each turn's block and results
+        chats = self.ws.chats()
+        self.assertEqual([(c["id"], c["current"], c["title"]) for c in chats],
+                         [(1, True, "Ship the report"), (0, False, "WRITE  old.txt")])
+        self.assertEqual(chats[0]["changed"], ["summary.md", "out.csv"])
+        d = self.ws.turn_detail(3)
+        self.assertTrue(d["block"].startswith("@@ACTIONS") and d["block"].endswith("@@DONE"))
+        self.assertIn("RESULTS (turn 3", d["results"])
+        self.assertEqual(d["todo"]["goal"], "Ship the report")
+        # picking up the earlier chat
+        r = core.build_handoff(self.ws, "v1", chat=0)
+        r = r[r.index("## Continuing"):]
+        self.assertIn("picks up an earlier chat", r)
+        self.assertIn("Files changed in that chat: old.txt", r)
+        self.assertNotIn("summary.md", r)
+        self.assertEqual(core.chat_todo(self.ws, 0), {"goal": "", "items": []})
         # the next chat starts empty
         self.ws.mark_chat_start()
         self.assertIn("No turns were run in that chat.", core.build_handoff(self.ws, "v1"))
+        core.undo_last(self.ws)                                 # an undone turn leaves the history
+        self.assertIsNone(self.ws.turn_detail(3))
 
 
 class AskAndPlanTests(Base):
