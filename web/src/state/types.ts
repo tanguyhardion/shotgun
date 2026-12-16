@@ -62,8 +62,8 @@ export type ModalRequest = {
   ok: string
   danger?: boolean
   wide?: boolean
-  /** A text box; the dialog resolves to its contents. */
-  input?: { placeholder: string }
+  /** A text box; the dialog resolves to its contents. `line`: one line (Enter confirms), `value`: what it starts with. */
+  input?: { placeholder: string; line?: boolean; value?: string }
   /** Checkboxes, all ticked; the dialog resolves to the ticked paths. */
   files?: PickedFile[]
   resolve: (value: string | string[] | true | null) => void

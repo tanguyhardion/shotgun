@@ -26,7 +26,7 @@ export function Dialogs() {
 }
 
 function Body({ m }: { m: ModalRequest }) {
-  const [text, setText] = useState('')
+  const [text, setText] = useState(m.input?.value ?? '')
   const [picked, setPicked] = useState(() => new Set(m.files?.map((f) => f.path)))
   const confirm = () => m.resolve(m.files ? [...picked] : m.input ? text : true)
   const toggle = (path: string, on: boolean) => {
@@ -47,7 +47,26 @@ function Body({ m }: { m: ModalRequest }) {
     >
       <GlassDialogTitle>{m.title}</GlassDialogTitle>
       {m.text && <GlassDialogDescription>{m.text}</GlassDialogDescription>}
-      {m.input && (
+      {m.input?.line && (
+        <input
+          type="text"
+          inputMode="url"
+          autoFocus
+          spellCheck={false}
+          aria-label={m.title}
+          placeholder={m.input.placeholder}
+          value={text}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              confirm()
+            }
+          }}
+        />
+      )}
+      {m.input && !m.input.line && (
         <textarea
           autoFocus
           spellCheck={false}
@@ -72,7 +91,7 @@ function Body({ m }: { m: ModalRequest }) {
         <button type="button" className="dialog-btn" onClick={() => m.resolve(null)}>Cancel</button>
         <button type="button" className={`dialog-btn ${m.danger ? 'danger' : 'solid'}`} autoFocus={!m.input} onClick={confirm}>{m.ok}</button>
       </GlassDialogFooter>
-      {m.input && <p className="dialog-hint">Ctrl+Enter to confirm, Esc to cancel</p>}
+      {m.input && <p className="dialog-hint">{m.input.line ? 'Enter' : 'Ctrl+Enter'} to confirm, Esc to cancel</p>}
     </div>
   )
 }

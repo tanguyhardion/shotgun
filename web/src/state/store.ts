@@ -214,7 +214,7 @@ export const cmd = {
         title: 'Your chat site',
         text: "The address of the AI chat you use, e.g. your company's LibreChat. It opens in a Shotgun window: sign in once, then Shotgun picks up the AI's action blocks as its answers finish, and hands the results back there as the Results setting says.",
         ok: change ? 'Save' : 'Open chat',
-        input: { placeholder: state.chat.url || 'https://chat.example.com' },
+        input: { placeholder: 'https://chat.example.com', line: true, value: state.chat.url },
       })
       if (typeof got !== 'string' || !got.trim()) return
       url = got.trim()
