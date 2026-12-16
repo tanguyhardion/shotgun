@@ -135,9 +135,14 @@
 
   // ---- a new chat's first message: the session message goes in front of it
   /** No message in this chat yet: not started from here, no user message by the known sites' selectors,
-   * no @@ACTIONS block. AI messages don't count: an agent or a project may open a new chat with a greeting. */
-  const fresh = () => !S.started && !document.querySelector(KNOWN.user.join(', ')) &&
-    ![...document.querySelectorAll('pre, code')].some((el) => (el.textContent || '').trimStart().startsWith('@@ACTIONS'))
+   * no @@ACTIONS block in an answer. An agent or a project may open a new chat with a greeting, or show
+   * its instructions (which hold an example block) beside it: neither counts. */
+  const fresh = () => !S.started && !document.querySelector(KNOWN.user.join(', ')) && !blocks().some(answered)
+  const answered = ({ el }) => {
+    if (el.closest(KNOWN.ai.join(', '))) return true
+    if (first(KNOWN.box) || document.querySelector(KNOWN.ai.join(', '))) return false   // a known site: its answers are marked
+    return !el.closest('aside, nav, header, form, dialog, [role="dialog"], [role="complementary"]')
+  }
   const typed = (el) => (el.tagName === 'TEXTAREA' ? el.value : el.innerText || '').replace(/\u00a0/g, ' ')
 
   /** The user sends (a real Enter or click, not ours): if this is a new chat,
