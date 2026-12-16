@@ -6,14 +6,40 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $tmp = Join-Path $env:TEMP ("shotgun-skills-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
-    $zip = Join-Path $tmp 'skills.zip'
-    Write-Host 'Downloading anthropics/skills (main branch)...'
-    Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/anthropics/skills/archive/refs/heads/main.zip' -OutFile $zip
-    Expand-Archive -Path $zip -DestinationPath $tmp
-    $src = Join-Path $tmp 'skills-main\skills'
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $names = 'docx', 'xlsx', 'pptx', 'pdf'
+    $src = $null
+    try {
+        $zip = Join-Path $tmp 'skills.zip'
+        Write-Host 'Downloading anthropics/skills (main branch)...'
+        Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/anthropics/skills/archive/refs/heads/main.zip' -OutFile $zip
+        Expand-Archive -Path $zip -DestinationPath $tmp
+        $src = Join-Path $tmp 'skills-main\skills'
+    } catch {
+        Write-Warning "Zip download failed: $($_.Exception.Message)"
+        Write-Host 'Falling back to single files from raw.githubusercontent.com...'
+        # Latest commit and its file tree, then each file at that commit, so all files come from one snapshot
+        $branch = Invoke-RestMethod -UseBasicParsing -Uri 'https://api.github.com/repos/anthropics/skills/branches/main'
+        $commit = $branch.commit.sha
+        $tree = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/anthropics/skills/git/trees/$($branch.commit.commit.tree.sha)?recursive=1"
+        if ($tree.truncated) { throw 'The repository tree is too large for one API response (truncated).' }
+        $src = Join-Path $tmp 'raw'
+        $files = @($tree.tree | Where-Object { $_.type -eq 'blob' -and $_.path -match '^skills/(docx|xlsx|pptx|pdf)/' })
+        if ($files.Count -eq 0) { throw 'No skill files found in the repository tree; the layout may have changed.' }
+        $i = 0
+        foreach ($f in $files) {
+            $i++
+            $rel = $f.path.Substring('skills/'.Length)
+            $target = Join-Path $src ($rel -replace '/', '\')
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+            $url = "https://raw.githubusercontent.com/anthropics/skills/$commit/" + (($f.path -split '/' | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/')
+            Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $target
+            if ($i % 25 -eq 0 -or $i -eq $files.Count) { Write-Host "  $i/$($files.Count) files" }
+        }
+    }
     $dest = Join-Path $here 'skills'
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
-    foreach ($name in 'docx', 'xlsx', 'pptx', 'pdf') {
+    foreach ($name in $names) {
         $from = Join-Path $src $name
         if (Test-Path $from) {
             $to = Join-Path $dest $name
