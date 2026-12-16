@@ -203,6 +203,7 @@
   .notice .ico { margin-top: 2px; }
   .notice.bad { background: var(--bad-soft); color: var(--bad); }
   .notice-more { margin-top: 6px; color: var(--ink-2); }
+  .flags { margin: 6px 0 0; padding-left: 18px; list-style: disc; overflow-wrap: anywhere; }
   /* questions and plans */
   .ask { padding: 18px; }
   .ask-q { margin: 0 0 14px; font: 400 18px/1.35 var(--font-display); color: var(--ink); user-select: text; }

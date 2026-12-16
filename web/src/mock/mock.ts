@@ -1,5 +1,5 @@
 // Fake api for working on the design in a browser: open index.html?mock
-// (add &pending, &pending=ask, &pending=plan, &results, &pictures, &procs, &nows, &theme=dark). mock_data.json holds real core output.
+// (add &pending, &pending=ask, &pending=plan, &flags, &results, &pictures, &procs, &nows, &theme=dark). mock_data.json holds real core output.
 import data from './mock_data.json'
 import { receive, type Action, type Api, type Theme } from '@/state/store'
 
@@ -9,7 +9,10 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const params = new URLSearchParams(location.search)
 const ws = { name: 'quarterly-report', path: 'C:\\Users\\me\\Documents\\quarterly-report' }
 const which = params.get('pending')
-const actions = (which === 'ask' ? data.ask : which === 'plan' ? data.plan : data.actions) as Action[]
+const base = (which === 'ask' ? data.ask : which === 'plan' ? data.plan : data.actions) as Action[]
+const actions = params.has('flags')
+  ? base.map((a) => a.mode === 'code' ? { ...a, flags: ['line 2: a path outside the workspace: C:\\Users\\me\\Desktop', 'line 5: deletes files (Remove-Item)'] } : a)
+  : base
 const procs = [
   { id: 'server', label: 'PY  import http.server', running: true, status: 'running for 4m 12s (pid 8812)' },
   { id: 'bg1', label: 'PS  Get-ChildItem -Recurse', running: false, status: 'exited with code 0 after 38s' },

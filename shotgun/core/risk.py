@@ -1,0 +1,395 @@
+"""What a PS or PY script does that the user should see before it runs: paths outside the workspace,
+the network, the registry, deletes, and anything that can't be checked. A flagged script never runs on
+its own (see the approval modes).
+
+The script is read, never run. That catches mistakes and careless scripts, not one written to get past
+the check (a path can be built from pieces at run time), so it is a safety net, not a sandbox. Both
+languages work from lists of what is known to be harmless: anything else is flagged.
+"""
+from __future__ import annotations
+
+import ast
+import base64
+import json
+import ntpath
+import re
+import subprocess
+
+from .constants import SHOTGUN_DIR, Settings
+from .protocol import Action
+
+MAX_FLAGS = 10
+NETWORK, REGISTRY, DELETES, PROCESS = "uses the network", "uses the registry", "deletes files", "ends a process"
+ENVIRONMENT = "reads environment variables, which point outside the workspace"
+OFFICE_PROGID = re.compile(r"(Word|Excel|PowerPoint)\.Application(\.\d+)?", re.I)
+# Methods of COM and .NET objects that reach past the file being worked on.
+COM_METHODS = {"run": "runs a macro or a program", "exec": "runs a program", "shell": "runs a program",
+               "shellexecute": "runs a program", "send": "sends something", "sendmail": "sends mail",
+               "followhyperlink": "opens a link", "vbproject": "changes macros",
+               "executeexcel4macro": "runs a macro", "registerxll": "loads a program"}
+
+
+class _Found:
+    def __init__(self, root):
+        self.root = ntpath.normcase(ntpath.normpath(str(root)))
+        self.items: dict[str, int] = {}         # reason -> first line it shows up on
+
+    def add(self, line: int, why: str):
+        self.items[why] = min(line, self.items.get(why, line))
+
+    def path(self, line: int, s: str):
+        """Flags a string that, used as a path, leaves the workspace."""
+        s = s.strip()
+        if not s or len(s) > 300 or "\n" in s:
+            return
+        outside = f"a path outside the workspace: {s[:90]}"
+        if s == "~" or s[:2] in ("~/", "~\\") or re.match(r"%\w+%", s):
+            return self.add(line, outside)
+        if re.match(r"\\\\[\w.$-]+\\[\w$]|//[\w.-]+/[\w$]", s):
+            return self.add(line, outside)          # a network share
+        absolute = re.match(r"[A-Za-z]:($|[\\/])", s)
+        if not absolute and re.match(r"[\\/](?![\\/])([^\\/:*?\"<>|]{2,}[\\/]|(Users|Windows|ProgramData|Program Files|tmp|temp)\b)", s, re.I):
+            return self.add(line, outside)          # from the root of the current drive
+        parts = re.split(r"[\\/]", s)
+        full = ntpath.normcase(ntpath.normpath(ntpath.join(self.root, s)))
+        inside = full == self.root or full.startswith(self.root.rstrip("\\") + "\\")
+        if (absolute or ".." in parts) and not inside:
+            return self.add(line, outside)
+        low = [p.lower() for p in parts]
+        if SHOTGUN_DIR in low and low[low.index(SHOTGUN_DIR) + 1:][:1] != ["out"]:
+            self.add(line, "touches Shotgun's own folder (backups and history)")
+
+    def result(self) -> list[str]:
+        out = [f"line {n}: {why}" for why, n in sorted(self.items.items(), key=lambda i: (i[1], i[0]))]
+        if len(out) > MAX_FLAGS:
+            out = out[:MAX_FLAGS] + [f"and {len(out) - MAX_FLAGS} more"]
+        return out
+
+
+# ---- Python
+
+SAFE_MODULES = set("""
+    __future__ abc argparse array base64 binascii bisect bz2 calendar codecs collections colorsys
+    configparser contextlib copy csv dataclasses datetime decimal difflib enum fnmatch fractions
+    functools glob graphlib gzip hashlib heapq html io itertools json locale logging lzma math
+    mimetypes numbers operator os pathlib pprint random re secrets shlex shutil sqlite3 statistics
+    string struct sys textwrap time tomllib traceback typing unicodedata uuid warnings xml zipfile
+    zipimport zlib zoneinfo
+    PIL PyPDF2 chardet dateutil defusedxml docx fitz lxml markdown matplotlib numpy openpyxl pandas
+    pdf2image pdfplumber pptx pymupdf pypdf pythoncom pywintypes reportlab tabulate win32com xlrd
+    xlsxwriter""".split()) - {"zipimport"}
+MODULE_WHY = {m: why for why, mods in (
+    (NETWORK, "asyncio ftplib http httpx imaplib aiohttp poplib requests smtplib socket ssl telnetlib "
+              "urllib urllib3 webbrowser websocket websockets xmlrpc"),
+    (REGISTRY, "winreg _winreg"),
+    ("starts other programs", "subprocess multiprocessing"),
+    ("calls Windows directly", "ctypes _ctypes win32api win32con win32file win32process win32security "
+                               "win32service wmi"),
+    ("uses the system temp folder, outside the workspace", "tempfile"),
+) for m in mods.split()}
+BAD_SUBMODULES = {"logging.config", "logging.handlers"}
+# Modules that other modules hand out (shutil.os, logging.sys, numpy.ctypeslib).
+HIDDEN_MODULES = {"os", "sys", "subprocess", "builtins", "ctypes", "ctypeslib", "importlib", "socket"}
+OS_WHY = {**dict.fromkeys("remove unlink rmdir removedirs truncate".split(), DELETES),
+          **dict.fromkeys("system popen startfile posix_spawn".split(), "starts other programs"),
+          **dict.fromkeys("kill killpg".split(), PROCESS),
+          **dict.fromkeys("environ environb getenv expandvars putenv".split(), ENVIRONMENT),
+          **dict.fromkeys("symlink link".split(), "creates a link, which can point outside the workspace"),
+          "chdir": "changes the current folder"}
+BUILTINS = {"eval": "runs code built at run time (eval)", "exec": "runs code built at run time (exec)",
+            "compile": "runs code built at run time (compile)", "__import__": "imports a module at run time",
+            "globals": "looks names up at run time (globals)", "vars": "looks names up at run time (vars)",
+            "__builtins__": "looks names up at run time (__builtins__)",
+            "breakpoint": "starts the debugger"}
+DISPATCH = {"Dispatch", "DispatchEx", "EnsureDispatch", "DispatchWithEvents", "GetActiveObject", "GetObject",
+            "CoCreateInstance"}
+
+
+def _python(found: _Found, body: str):
+    try:
+        tree = ast.parse(body)
+    except (SyntaxError, ValueError) as e:
+        return found.add(getattr(e, "lineno", None) or 1, "couldn't be checked: Shotgun can't parse it")
+    aliases: dict[str, str] = {}            # local name -> the module or module member it stands for
+
+    def module(line, name):
+        top = name.split(".")[0]
+        if top not in SAFE_MODULES or name in BAD_SUBMODULES:
+            why = MODULE_WHY.get(top, "can't be checked")
+            found.add(line, f"imports {name}: {why}")
+
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                module(n.lineno, a.name)
+                aliases[a.asname or a.name.split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
+        elif isinstance(n, ast.ImportFrom):
+            mod = n.module or "."
+            module(n.lineno, mod)
+            for a in n.names:
+                if a.name == "*" and mod.split(".")[0] in ("os", "shutil", "sys"):
+                    found.add(n.lineno, f"imports everything from {mod}: can't be checked")
+                elif a.name in HIDDEN_MODULES or f"{mod}.{a.name}" in BAD_SUBMODULES:
+                    found.add(n.lineno, f"imports {a.name} from {mod}: can't be checked")
+                aliases[a.asname or a.name] = f"{mod}.{a.name}"
+
+    bases = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+    for n in ast.walk(tree):
+        line = getattr(n, "lineno", 1)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes)):
+            found.path(line, n.value if isinstance(n.value, str) else n.value.decode("utf-8", "replace"))
+        elif isinstance(n, ast.Name):
+            real = aliases.get(n.id, "")
+            if n.id in BUILTINS:
+                found.add(line, BUILTINS[n.id])
+            elif real in ("os", "shutil", "sys") and id(n) not in bases:
+                found.add(line, f"passes the {real} module around: can't be checked")
+            elif real.startswith("os.") and real[3:] in OS_WHY:
+                found.add(line, OS_WHY[real[3:]])
+            elif real.startswith("os.") and real[3:].startswith(("exec", "spawn")):
+                found.add(line, "starts other programs")
+            elif real == "shutil.rmtree":
+                found.add(line, DELETES)
+        elif isinstance(n, ast.Attribute):
+            base = aliases.get(n.value.id, "") if isinstance(n.value, ast.Name) else ""
+            if base == "os" and (n.attr in OS_WHY or n.attr.startswith(("exec", "spawn"))):
+                found.add(line, OS_WHY.get(n.attr, "starts other programs"))
+            elif base == "sys" and n.attr in ("modules", "path", "_getframe", "meta_path"):
+                found.add(line, f"changes or searches what Python loads (sys.{n.attr})")
+            elif n.attr in ("unlink", "rmdir", "rmtree"):
+                found.add(line, DELETES)
+            elif n.attr in ("home", "expanduser"):
+                found.add(line, "uses your home folder, outside the workspace")
+            elif n.attr in ("parent", "parents") and _is_cwd(n.value):
+                found.add(line, "goes above the workspace folder")
+            elif n.attr in HIDDEN_MODULES:
+                found.add(line, f"reaches the {n.attr} module through another: can't be checked")
+            elif n.attr.startswith("__") and n.attr not in ("__name__", "__doc__", "__init__", "__file__"):
+                found.add(line, f"uses Python internals ({n.attr}): can't be checked")
+            elif n.attr.lower() in COM_METHODS and n.attr[:1].isupper():
+                found.add(line, f"{COM_METHODS[n.attr.lower()]} (.{n.attr})")
+        elif isinstance(n, ast.Call):
+            _python_call(found, n, aliases)
+
+
+def _is_cwd(n) -> bool:
+    """Path.cwd(), os.getcwd(), Path() or Path(".")."""
+    if not isinstance(n, ast.Call):
+        return False
+    name = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
+    if name in ("cwd", "getcwd"):
+        return True
+    return name == "Path" and (not n.args or (isinstance(n.args[0], ast.Constant) and n.args[0].value == "."))
+
+
+def _python_call(found: _Found, n: ast.Call, aliases):
+    f = n.func
+    name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
+    name = aliases.get(name, name).split(".")[-1]
+    first = n.args[0] if n.args else None
+    text = first.value if isinstance(first, ast.Constant) and isinstance(first.value, str) else None
+    if name == "getattr" and len(n.args) > 1:
+        attr = n.args[1]
+        module = isinstance(first, ast.Name) and first.id in aliases
+        if module or not isinstance(attr, ast.Constant) or str(attr.value).startswith("_"):
+            found.add(n.lineno, "looks names up at run time (getattr): can't be checked")
+    elif name in DISPATCH:
+        # GetObject(path) attaches to a file the user has open; the path is checked like any other
+        by_path = name == "GetObject" and (text is None or re.search(r"\.\w{3,4}$", text))
+        if not by_path and not (text and OFFICE_PROGID.fullmatch(text)):
+            found.add(n.lineno, f"controls another program through COM: {text or 'named at run time'}")
+    elif (name.startswith("read_") or name == "urlopen") and text and re.match(r"(https?|ftp)://", text, re.I):
+        found.add(n.lineno, NETWORK)
+    elif name == "read_pickle":
+        found.add(n.lineno, "loads a pickle, which can run code")
+
+
+# ---- PowerShell
+
+# Parses the script (without running it) with PowerShell's own parser and prints what's in it.
+_PS_WALKER = r"""
+$ErrorActionPreference = 'Stop'
+$src = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))
+$tokens = $null; $errors = $null
+$tree = [System.Management.Automation.Language.Parser]::ParseInput($src, [ref]$tokens, [ref]$errors)
+$out = New-Object System.Collections.ArrayList
+function Put($kind, $node, $data) { $data.k = $kind; $data.line = $node.Extent.StartLineNumber; [void]$out.Add($data) }
+foreach ($e in $errors) { Put 'error' $e @{} }
+foreach ($u in $tree.UsingStatements) { Put 'using' $u @{} }
+foreach ($n in $tree.FindAll({ $true }, $true)) {
+  switch ($n.GetType().Name) {
+    'CommandAst' {
+      $parts = @($n.CommandElements)
+      if ($parts[0].GetType().Name -eq 'ScriptBlockExpressionAst') { break }
+      $rest = @(foreach ($p in ($parts | Select-Object -Skip 1)) {
+        if ($p.GetType().Name -eq 'CommandParameterAst') { '-' + $p.ParameterName; if ($p.Argument) { $p.Argument.Extent.Text.Trim("'`"") } }
+        elseif ($p.GetType().Name -eq 'StringConstantExpressionAst') { $p.Value }
+        else { $p.Extent.Text } })
+      Put 'cmd' $n @{ name = $n.GetCommandName(); args = $rest }
+    }
+    'FunctionDefinitionAst' { Put 'function' $n @{ name = $n.Name } }
+    'StringConstantExpressionAst' { Put 'str' $n @{ v = $n.Value } }
+    'ExpandableStringExpressionAst' { Put 'str' $n @{ v = $n.Value } }
+    'VariableExpressionAst' { Put 'var' $n @{ name = $n.VariablePath.UserPath; splat = $n.Splatted } }
+    'ConvertExpressionAst' { Put 'cast' $n @{ type = $n.Type.TypeName.FullName } }
+    { $_ -in 'MemberExpressionAst', 'InvokeMemberExpressionAst' } {
+      $type = $null; if ($n.Expression.GetType().Name -eq 'TypeExpressionAst') { $type = $n.Expression.TypeName.FullName }
+      $name = $null; if ($n.Member.GetType().Name -eq 'StringConstantExpressionAst') { $name = $n.Member.Value }
+      Put 'member' $n @{ type = $type; name = $name; call = ($n.GetType().Name -eq 'InvokeMemberExpressionAst') }
+    }
+  }
+}
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+ConvertTo-Json -InputObject @($out) -Depth 4 -Compress
+"""
+
+SAFE_COMMANDS = set("""
+    add-content add-member clear-variable compare-object compress-archive convertfrom-csv
+    convertfrom-json convertfrom-stringdata convertto-csv convertto-json copy-item expand-archive
+    export-csv foreach-object format-list format-table format-wide get-childitem get-content get-date
+    get-filehash get-item get-itemproperty get-location get-member get-process get-unique group-object
+    import-csv join-path measure-object move-item new-item new-object new-timespan out-file out-host
+    out-null out-string pop-location push-location rename-item resolve-path select-object select-string
+    set-content set-location set-strictmode set-variable sort-object split-path start-sleep tee-object
+    test-path where-object write-error write-host write-output write-progress write-verbose write-warning
+    ? % ac cat cd chdir copy cp cpi dir echo epcsv fl foreach ft fw gc gci gi gl gm gp group gps gu
+    ipcsv ls md measure mi mkdir move mv ni popd ps pushd pwd ren rni rvpa sc select set sl sleep sls
+    sort tee type where write""".split())
+COMMAND_WHY = {c: why for why, names in (
+    (DELETES, "remove-item rm del erase rd ri rmdir clear-content clc clear-item cli remove-itemproperty rp "
+              "clear-recyclebin format-volume clear-disk"),
+    (NETWORK, "invoke-webrequest invoke-restmethod iwr irm curl wget curl.exe start-bitstransfer "
+              "send-mailmessage test-netconnection test-connection ping resolve-dnsname ftp ssh scp"),
+    (REGISTRY, "reg reg.exe regedit set-itemproperty sp new-itemproperty"),
+    (PROCESS, "stop-process spps kill taskkill stop-service"),
+    ("runs code built at run time", "invoke-expression iex invoke-command icm"),
+) for c in names.split()}
+SAFE_TYPES = set("""
+    array bool byte char console convert datetime decimal double float gc guid int int32 int64 long math
+    regex string stringcomparison timespan globalization.cultureinfo io.compression.zipfile
+    io.compression.compressionlevel io.directory io.file io.fileinfo io.path io.searchoption
+    runtime.interopservices.marshal text.encoding text.regularexpressions.regex text.utf8encoding
+    text.stringbuilder""".split())
+SAFE_NEW = re.compile(r"(system\.)?(text\.(stringbuilder|utf8encoding)|collections\..+|io\.stream(reader|writer)"
+                      r"|globalization\.cultureinfo|object|psobject)", re.I)
+BAD_CASTS = {"scriptblock", "type", "wmi", "wmiclass", "wmisearcher", "adsi", "adsisearcher"}
+BAD_METHODS = {**COM_METHODS, "delete": DELETES, "deletefile": DELETES, "deletefolder": DELETES,
+               "kill": PROCESS, "terminate": PROCESS, "invoke": "runs code through a method",
+               "invokemember": "runs code through a method", "invokescript": "runs code through a method",
+               "newscriptblock": "runs code built at run time", "create": "starts something through a method",
+               "gettype": "looks types up at run time", "downloadstring": NETWORK, "downloadfile": NETWORK}
+BAD_VARS = {"home", "profile", "pshome", "executioncontext"}
+PS_DRIVES = re.compile(r"(?i)(registry::|(hklm|hkcu|hkcr|hku|hkcc):)")
+
+
+def _parse_powershell(body: str, exe: str) -> list | None:
+    """The script's parts, or None when PowerShell couldn't parse it for us."""
+    enc = base64.b64encode(_PS_WALKER.encode("utf-16-le")).decode()
+    try:
+        p = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-EncodedCommand", enc],
+                           input=base64.b64encode(body.encode("utf-8")), capture_output=True, timeout=30,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return json.loads(p.stdout.decode("utf-8-sig")) if p.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _powershell(found: _Found, body: str, exe: str):
+    nodes = _parse_powershell(body, exe)
+    if nodes is None:
+        return found.add(1, "couldn't be checked: PowerShell didn't parse it")
+    own = {n["name"].lower() for n in nodes if n["k"] == "function"}
+    for n in nodes:
+        k, line = n["k"], n["line"]
+        if k == "error":
+            found.add(line, "couldn't be checked: it has syntax errors")
+        elif k == "using":
+            found.add(line, "loads a module or an assembly (using)")
+        elif k == "cmd":
+            _command(found, line, n["name"], [str(a) for a in n["args"] or []], own)
+        elif k == "str":
+            if PS_DRIVES.match(n["v"].strip()):
+                found.add(line, REGISTRY)
+            elif re.match(r"(?i)(env|cert|wsman):", n["v"].strip()):
+                found.add(line, ENVIRONMENT)
+            else:
+                found.path(line, n["v"])
+        elif k == "var":
+            var = n["name"].lower()
+            if var.startswith("env:"):
+                found.add(line, ENVIRONMENT)
+            elif var in BAD_VARS:
+                found.add(line, f"${n['name']} points outside the workspace")
+            if n["splat"]:
+                found.add(line, f"passes parameters from a variable (@{n['name']}): can't be checked")
+        elif k == "cast" and n["type"].lower().split(".")[-1].rstrip("[]") in BAD_CASTS:
+            found.add(line, f"can't be checked: [{n['type']}]")
+        elif k == "member":
+            _member(found, line, n)
+
+
+def _command(found: _Found, line: int, name, args: list, own: set):
+    if not name:
+        return found.add(line, "runs a command named at run time: can't be checked")
+    low = re.sub(r"^microsoft\.powershell\.\w+\\", "", name.lower())
+    if low in own:
+        return
+    if low in COMMAND_WHY:
+        return found.add(line, f"{COMMAND_WHY[low]} ({name})")
+    if low not in SAFE_COMMANDS:
+        return found.add(line, f"runs {name[:60]}, which can't be checked")
+    lower = [a.lower() for a in args]
+    if low in ("set-location", "cd", "chdir", "sl", "push-location", "pushd") and any(a in ("\\", "/") for a in args):
+        found.add(line, "goes to the root of the drive, outside the workspace")
+    elif low in ("new-item", "ni") and {"symboliclink", "junction", "hardlink"} & set(lower):
+        found.add(line, "creates a link, which can point outside the workspace")
+    elif low in ("foreach-object", "foreach", "%") and args and lower[0] in BAD_METHODS:
+        found.add(line, f"{BAD_METHODS[lower[0]]} ({args[0]})")
+    elif low == "new-object":
+        com = any(a.startswith("-com") for a in lower)
+        values = [a for i, a in enumerate(args)
+                  if not a.startswith("-") and not (i and lower[i - 1].startswith(("-arg", "-prop")))]
+        what = values[0] if values else ""
+        if com and not OFFICE_PROGID.fullmatch(what):
+            found.add(line, f"controls another program through COM: {what or 'named at run time'}")
+        elif not com and not SAFE_NEW.fullmatch(what):
+            found.add(line, f"creates a {what[:60] or 'object named at run time'}, which can't be checked")
+
+
+def _member(found: _Found, line: int, n: dict):
+    name, call = n["name"], n["call"]
+    if name is None:
+        if call:
+            found.add(line, "calls a method named at run time: can't be checked")
+        return
+    low = name.lower()
+    if n["type"]:
+        kind = re.sub(r"^system\.", "", n["type"].lower())
+        if kind == "io.path" and low == "gettemppath":
+            found.add(line, "uses the system temp folder, outside the workspace")
+        elif kind == "runtime.interopservices.marshal" and "releasecomobject" not in low:
+            found.add(line, f"calls Windows directly ([{n['type']}]::{name})")
+        elif kind not in SAFE_TYPES and not kind.startswith("collections."):
+            why = (NETWORK if kind.startswith("net.") else REGISTRY if "registry" in kind
+                   else ENVIRONMENT if kind == "environment" else "can't be checked")
+            found.add(line, f"{why} ([{n['type']}]::{name})")
+    if call and low in BAD_METHODS:
+        found.add(line, f"{BAD_METHODS[low]} (.{name})")
+    elif low in ("vbproject", "invokecommand"):
+        found.add(line, f"runs code or changes macros (.{name})")
+
+
+def script_risks(root, a: Action, powershell: str = Settings.powershell) -> list[str]:
+    """Why a PS or PY action shouldn't run without the user looking at it, as "line N: reason"
+    (lines of the script). Empty for a script that looks harmless and for every other action."""
+    if a.kind not in ("PS", "PY"):
+        return []
+    found = _Found(root)
+    try:
+        if a.kind == "PY":
+            _python(found, a.body)
+        else:
+            _powershell(found, a.body, powershell)
+    except Exception as e:                  # a check that breaks must never let the script through
+        found.add(1, f"couldn't be checked ({type(e).__name__})")
+    return found.result()

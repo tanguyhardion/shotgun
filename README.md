@@ -94,6 +94,7 @@ When an output is too long for the chat, the results keep its start and end, and
 
 ## Safety
 - **Approval modes** (top right): *Ask* (default), *Auto read-only* (runs turns that only read), or *Auto all*. Keep "ask" until you trust the flow.
+- **Flagged scripts:** a PS or PY script waits for you, even with *Auto all*, when it uses a path outside the workspace, the network or the registry, deletes files, ends or starts programs, reads environment variables, or does something that can't be checked (code built at run time, an unknown command or module, another script file). The review says why, line by line. The check reads the script without running it: it catches mistakes, not a script written to slip past it.
 - **Workspace only:** paths outside the workspace and the `.shotgun` folder are refused for READ, WRITE, EDIT, DELETE, MOVE, COPY and the other file actions. **Scripts (PS/PY) are not confined**: they run with your permissions. That's what the approval step is for, so read them before you run them.
 - **Undo:** Shotgun backs up every file it changes. Before the first script of a turn, it snapshots the whole workspace (if under 200 MB). **Undo last turn** restores the files that turn changed (scripts included) and moves files it created to `.shotgun\trash`; it leaves every other file alone, and if you edited one of its files since, your version goes to the trash too. Undo again to go further back; the last 20 turns are kept.
 - **Log:** every turn is recorded in `.shotgun\log.md`.

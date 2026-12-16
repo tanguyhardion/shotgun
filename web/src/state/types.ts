@@ -12,6 +12,8 @@ export type Action = {
   body: string
   stats?: string
   fails?: boolean
+  /** PS and PY: why it waits for the user even in "Auto all", as "line N: reason". */
+  flags?: string[]
   /** ASK only. */
   question?: string
   options?: string[]

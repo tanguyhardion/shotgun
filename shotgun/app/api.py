@@ -276,6 +276,10 @@ class Api(ChatWindow, Delivery, ContextCopies):
             else:
                 self._status("The AI asks you something. Answer, then send with Ctrl+Enter.", "ready")
             self._attention()
+        elif mode == MODES[2] and any(d["flags"] for d in items):
+            self._status("Not run automatically: a script needs your approval. Check what's flagged, then run "
+                         "or reject.", "ready")
+            self._attention()
         elif mode == MODES[2] or (mode == MODES[1] and read_only):
             self.run()
         else:

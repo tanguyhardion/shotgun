@@ -38,6 +38,7 @@ export function Review() {
   const count = (g: Action['group']) => actions.filter((a) => a.group === g).length
   const read = count('read'), change = count('change'), risky = count('risky')
   const fail = actions.filter((a) => a.fails).length
+  const flagged = actions.filter((a) => a.flags?.length).length
   const current = actions[sel]
   const plan = actions.some((a) => a.kind === 'PLAN')
   const asks = actions.filter((a) => a.kind === 'ASK').length
@@ -60,6 +61,7 @@ export function Review() {
           {read > 0 && <span className="pill read"><i />{read} read-only</span>}
           {change > 0 && <span className="pill change"><i />{plural(change, 'file change')}</span>}
           {risky > 0 && <span className="pill risky"><i />{risky} script/delete</span>}
+          {flagged > 0 && <span className="pill fail"><Icon name="alert" />{flagged} to check</span>}
           {fail > 0 && <span className="pill fail"><Icon name="alert" />{fail} will fail</span>}
           {open > 0 && !running && <span className="pill answer"><Icon name="help" />{open} to answer</span>}
         </div>
@@ -80,6 +82,7 @@ export function Review() {
                     : <Stats stats={a.stats} />}
                 </span>
                 {a.fails && <span className="act-warn"><Icon name="alert" />Will fail as written</span>}
+                {!!a.flags?.length && <span className="act-warn"><Icon name="alert" />Check before running</span>}
               </li>
             )
           })}
@@ -130,6 +133,7 @@ function Preview({ a, i }: { a: Action; i: number }) {
         <span className="preview-stats"><Stats stats={a.stats} /></span>
       </div>
       <div className="preview-body">
+        {!!a.flags?.length && <Flags flags={a.flags} />}
         {a.mode === 'diff' ? <Diff text={a.body} />
           : a.mode === 'create' ? <Code text={a.body.replace(/\n$/, '')} cls="add" />
           : a.mode === 'code' ? <Code text={a.body} />
@@ -250,6 +254,18 @@ const Fail = ({ body }: { body: string }) => (
     <div>
       <b>This action will fail as written. </b>{body.replace(/^WILL FAIL:\s*/, '')}
       <div className="notice-more">You can still run the turn: the AI gets the error and can fix it.</div>
+    </div>
+  </div>
+)
+
+/** Why a script doesn't run on its own. */
+const Flags = ({ flags }: { flags: string[] }) => (
+  <div className="notice bad">
+    <Icon name="alert" />
+    <div>
+      <b>Check this script before you run it.</b>
+      <ul className="flags">{flags.map((f) => <li key={f}>{f}</li>)}</ul>
+      <div className="notice-more">It never runs on its own. The check reads the script and can miss things.</div>
     </div>
   </div>
 )

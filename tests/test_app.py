@@ -50,6 +50,10 @@ class DescribeTest(unittest.TestCase):
         d = self.one('@@READ path="a.txt"')
         self.assertEqual((d["mode"], d["group"], d["target"]), ("info", "read", "a.txt"))
 
+    def test_flags(self):
+        self.assertEqual(self.one('@@PY\nprint(1)\n@@END')["flags"], [])
+        self.assertIn("network", self.one('@@PY\nimport requests\n@@END')["flags"][0])
+
     def test_todo(self):
         d = self.one('@@TODO goal="x"\n[x] a\n[ ] b\n@@END')
         self.assertEqual((d["mode"], d["group"], d["stats"], d["head"]), ("todo", "read", "1/2 done", "TASK LIST: x"))

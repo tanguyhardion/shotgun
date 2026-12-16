@@ -14,8 +14,9 @@ def _lines(n: int) -> str:
     return f"{n} line" + ("" if n == 1 else "s")
 
 
-def describe(ws: core.Workspace, a: core.Action) -> dict:
-    """One action as the page shows it: list row plus the full preview."""
+def describe(ws: core.Workspace, a: core.Action, powershell: str = core.Settings.powershell) -> dict:
+    """One action as the page shows it: list row plus the full preview. "flags" says why a script
+    waits for the user even in "Auto-run everything"."""
     text = core.preview(ws, a) or ""
     head, _, body = text.partition("\n\n")
     fails = body.startswith("WILL FAIL:")
@@ -55,7 +56,8 @@ def describe(ws: core.Workspace, a: core.Action) -> dict:
     target = a.attrs.get("goal") or "task list" if a.kind == "TODO" else label[len(a.kind):].strip()
     d = {"kind": a.kind, "group": _group(a.kind), "target": target,
          "label": label, "head": head, "body": body, "mode": mode, "stats": stats, "fails": fails,
-         "lang": "powershell" if a.kind == "PS" else "python" if a.kind == "PY" else ""}
+         "lang": "powershell" if a.kind == "PS" else "python" if a.kind == "PY" else "",
+         "flags": core.script_risks(ws.root, a, powershell)}
     if a.kind == "ASK":
         d.update(question=a.attrs["question"], options=a.options,
                  multi=core.truthy(a.attrs.get("multi", "false")))

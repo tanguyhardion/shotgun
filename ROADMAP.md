@@ -27,9 +27,9 @@ Tick items here as they ship.
 - [x] **Git awareness.** Branch and status in the session message, plus `@@DIFF`, which falls back to Shotgun's backups outside Git.
 
 ## 4. Safety and control (matters more as runs get more automatic)
-- [ ] **Approval by action.** Tick or skip single actions in the review screen.
-- [ ] **Allow rules,** like Claude Code's permissions ("always run READ, LIST, GLOB, GREP, SKILL"), instead of three global modes.
-- [ ] **Risk flags on scripts.** Highlight paths outside the workspace, `Remove-Item -Recurse`, network calls and registry writes.
+- [x] **Risk flags on scripts.** Paths outside the workspace, deletes, network, registry, other programs and anything that can't be checked are flagged in the review, and never run on their own.
+
+Dropped: approving single actions and allow rules (the three approval modes and Reject with a reason cover them).
 
 ## 5. Bigger bets (future)
 - [ ] **Projects.** Today a workspace is one folder. A project is one or more folders worked on together, with the path guard, the session header, memory and history covering all of them.
@@ -45,4 +45,4 @@ Tick items here as they ship.
 2. Project memory, full output kept on disk.
 3. Task list, hand-off to a new chat.
 4. `GREP` in Office files, `MOVE`/`COPY`.
-5. Approval by action, allow rules.
+5. Risk flags on scripts.

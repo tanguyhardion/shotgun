@@ -41,10 +41,13 @@ export function Help() {
             <ul>
               <li><b>Ask:</b> every turn waits for you. Start here.</li>
               <li><b>Auto read-only:</b> turns that only read files run on their own.</li>
-              <li><b>Auto all:</b> everything runs as soon as it arrives (copied, or from the chat window), scripts included. Only if you trust the task.</li>
+              <li><b>Auto all:</b> everything runs as soon as it arrives (copied, or from the chat window), scripts included, except flagged scripts. Only if you trust the task.</li>
             </ul>
             <p>Questions (<code>@@ASK</code>) and plans (<code>@@PLAN</code>) always wait for you, whatever the mode. Pick an option (<kbd>1</kbd>–<kbd>8</kbd>) or type an answer;
               or <b>Skip question</b> (<kbd>S</kbd>) and the AI goes on without it, saying what it assumed.</p>
+            <p>A script is <b>flagged</b>, and waits for you even with Auto all, when it goes outside the folder, uses the
+              network or the registry, deletes files, ends or starts programs, or does something Shotgun can't check.
+              The review shows why, line by line.</p>
 
             <h3>Chat window (sidebar)</h3>
             <p><b>Open chat</b> shows your AI chat (your company's LibreChat, say) in a Shotgun window. Give its address the
@@ -65,7 +68,7 @@ export function Help() {
             <h3>Safety</h3>
             <ul>
               <li><b>Undo last turn</b> restores the files a turn changed and moves the ones it created to .shotgun\trash; other files are left alone, and your own later edits to its files go to the trash too. Shotgun backs up before every change; the last 20 turns are kept.</li>
-              <li>PowerShell and Python scripts are <b>not</b> confined to the folder: they run with your permissions. Read them before running.</li>
+              <li>PowerShell and Python scripts are <b>not</b> confined to the folder: they run with your permissions. Read them before running. Flagging reads the script, so it catches mistakes but not a script written to slip past it.</li>
               <li>Files the AI reads can contain text that tries to steer it. Reviewing each turn is your protection.</li>
             </ul>
 
