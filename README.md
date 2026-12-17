@@ -15,6 +15,8 @@ There are two ways to use it, and the **Results** setting (Copy, Paste or Send) 
 ## Setup
 **Quick way:** install Python 3.10 or newer, then double-click `setup.cmd`. It creates a virtual environment in `.venv` (if there isn't a working one, for example after a Python upgrade), installs both requirements files into it, downloads the skills if they're missing, and starts Shotgun. The first run takes several minutes, mostly for pandas and PyMuPDF. Later runs skip the install unless a requirements file changed, so `setup.cmd` also works as the everyday launcher. To just start Shotgun, without the checks, double-click `shotgun.cmd` (it runs `setup.cmd` if there's no working `.venv`).
 
+**Single exe:** run `build_exe.cmd` to build `dist\Shotgun.exe` (PyInstaller, one file with the page, resources and skills bundled; needs the `.venv` from `setup.cmd`).
+
 **By hand:**
 1. Python 3.10 or newer, and the window library:
    ```

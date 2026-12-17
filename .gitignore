@@ -15,3 +15,7 @@ skills/
 
 # UI build tools (the built page in ui/ is committed)
 web/node_modules/
+
+# Single-file build (build_exe.cmd)
+build/
+dist/
