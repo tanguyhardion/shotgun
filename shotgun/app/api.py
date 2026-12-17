@@ -128,7 +128,7 @@ class Api(ChatWindow, Delivery, ContextCopies, ChatHistory):
         mode = self._cfg.get("mode", MODES[0])
         back = self._cfg.get("back", BACK[0])
         return {"workspace": self._ws_info(), "mode": MODES.index(mode) if mode in MODES else 0,
-                "back": BACK.index(back) if back in BACK else 0,
+                "back": BACK.index(back) if back in BACK else 0, "flagged": core.POLICIES.index(self._policy()),
                 "watch": self._cfg.get("watch", True), "theme": self._theme(),
                 "themePref": self._cfg.get("theme", "system"), "todo": self._todo(), "procs": self._proc_list(),
                 "chat": self._chat_info()}
@@ -156,6 +156,16 @@ class Api(ChatWindow, Delivery, ContextCopies, ChatHistory):
     # ---- settings
     def set_mode(self, i: int):
         self._cfg["mode"] = MODES[max(0, min(int(i), 2))]
+        self._save_cfg()
+
+    def _policy(self) -> str:
+        """What waits for the user among a script's findings: all of them, the ones worth asking about
+        (default) or none (the setting "Flagged scripts")."""
+        p = self._cfg.get("flagged", "risky")
+        return p if p in core.POLICIES else "risky"
+
+    def set_flagged(self, i: int):
+        self._cfg["flagged"] = core.POLICIES[max(0, min(int(i), len(core.POLICIES) - 1))]
         self._save_cfg()
 
     def set_back(self, i: int):
@@ -267,7 +277,7 @@ class Api(ChatWindow, Delivery, ContextCopies, ChatHistory):
             self._pending = actions
         self._block = (digest(text.strip()), 0.0)
         self._block_offered = False
-        items = [describe(self._ws, a) for a in actions]
+        items = [describe(self._ws, a, policy=self._policy()) for a in actions]
         self._emit("pending", {"actions": items, "turn": self._peek_turn()})
         mode = self._cfg.get("mode", MODES[0])
         read_only = all(a.kind in core.READ_ONLY for a in actions)

@@ -14,6 +14,8 @@ export type Action = {
   fails?: boolean
   /** PS and PY: why it waits for the user even in "Auto all", as "line N: reason". */
   flags?: string[]
+  /** What the check found that doesn't stop it: opening a document, deleting inside the workspace. */
+  notes?: string[]
   /** ASK only. */
   question?: string
   options?: string[]
@@ -37,9 +39,10 @@ export type Todo = { goal: string; items: TodoItem[] }
 export type Chat = { url: string; open: boolean }
 
 export type Api = {
-  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; watch: boolean; theme: Theme; todo?: Todo; procs?: Proc[]; chat?: Chat }>
+  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; flagged?: number; watch: boolean; theme: Theme; todo?: Todo; procs?: Proc[]; chat?: Chat }>
   set_mode(mode: number): Promise<unknown>
   set_back(back: number): Promise<unknown>
+  set_flagged(flagged: number): Promise<unknown>
   set_watch(watch: boolean): Promise<unknown>
   set_theme(theme: Theme): Promise<Theme>
   choose_workspace(): Promise<Workspace | null>
@@ -96,6 +99,8 @@ export type State = {
   watch: boolean
   mode: number
   back: number
+  /** Flagged scripts: 0 ask about every finding, 1 about risky ones, 2 never. */
+  flagged: number
   theme: Theme
   /** The AI's task list (@@TODO), kept per workspace. */
   todo: Todo

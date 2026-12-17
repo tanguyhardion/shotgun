@@ -41,13 +41,17 @@ export function Help() {
             <ul>
               <li><b>Ask:</b> every turn waits for you. Start here.</li>
               <li><b>Auto read-only:</b> turns that only read files run on their own.</li>
-              <li><b>Auto all:</b> everything runs as soon as it arrives (copied, or from the chat window), scripts included, except flagged scripts. Only if you trust the task.</li>
+              <li><b>Auto all:</b> everything runs as soon as it arrives (copied, or from the chat window), scripts included, except scripts the check flags (see below). Only if you trust the task.</li>
             </ul>
             <p>Questions (<code>@@ASK</code>) and plans (<code>@@PLAN</code>) always wait for you, whatever the mode. Pick an option (<kbd>1</kbd>–<kbd>8</kbd>) or type an answer;
               or <b>Skip question</b> (<kbd>S</kbd>) and the AI goes on without it, saying what it assumed.</p>
-            <p>A script is <b>flagged</b>, and waits for you even with Auto all, when it goes outside the folder, uses the
-              network or the registry, deletes files, ends or starts programs, or does something Shotgun can't check.
-              The review shows why, line by line.</p>
+            <p>Shotgun reads every script before it runs and notes what it finds, line by line, in the review.
+              Opening a document or an ordinary app (<code>Start-Process deck.pptx</code>), deleting files and reading the
+              environment are <b>notes</b>. Going outside the folder, starting other programs or something Shotgun can't
+              check are <b>risky</b>, and so are the network, the registry, running code built at run time and ending
+              processes. The <b>Flagged scripts</b> setting (sidebar) says what waits for you even with Auto all:
+              <b>Ask all</b> (notes too), <b>Ask risky</b> (the default) or <b>Never ask</b>. Undo last turn restores the
+              workspace whatever the setting, but not what a script did outside it.</p>
 
             <h3>Chat window (sidebar)</h3>
             <p><b>Open chat</b> shows your AI chat (your company's LibreChat, say) in a Shotgun window. Give its address the

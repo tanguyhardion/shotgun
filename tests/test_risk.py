@@ -18,7 +18,10 @@ class RiskCase(unittest.TestCase):
         self.tmp.cleanup()
 
     def risks(self, body):
-        return core.script_risks(self.root, core.Action(self.kind, {}, body))
+        return core.script_risks(self.root, core.Action(self.kind, {}, body), policy="all")
+
+    def levels(self, body):
+        return [l for l, _ in core.script_report(self.root, core.Action(self.kind, {}, body))]
 
     def assert_flagged(self, *cases):
         for body, word in cases:
@@ -89,6 +92,17 @@ class PythonRiskTest(RiskCase):
         self.assertEqual(self.risks('x = 1\nimport socket'), ["line 2: imports socket: uses the network"])
         self.assertEqual(core.script_risks(self.root, core.Action("READ", {"path": "a"})), [])
 
+    def test_levels_and_policy(self):
+        self.assertEqual(self.levels('import os\nos.startfile("deck.pptx")'), ["notice"])
+        self.assertEqual(self.levels('import os\nos.startfile("setup.exe")'), ["ask"])
+        self.assertEqual(self.levels('import os\nos.remove("a.txt")'), ["notice"])
+        self.assertEqual(self.levels('import requests'), ["serious"])
+        a = core.Action("PY", {}, 'import os\nos.remove("a.txt")\nimport socket')
+        self.assertEqual(len(core.script_risks(self.root, a, policy="all")), 2)
+        self.assertEqual(len(core.script_risks(self.root, a)), 1)          # the default: notices don't wait
+        self.assertEqual(core.script_risks(self.root, a, policy="never"), [])
+        self.assertEqual(len(core.script_notes(self.root, a)), 1)
+
 
 @unittest.skipUnless(shutil.which("powershell"), "needs PowerShell")
 class PowerShellRiskTest(RiskCase):
@@ -122,6 +136,16 @@ class PowerShellRiskTest(RiskCase):
             ("Get-Content @p", "from a variable"),
             ("if (", "syntax errors"),
         )
+
+    def test_opening_is_a_notice(self):
+        self.assertEqual(self.levels('Start-Process "deck.pptx"'), ["notice"])
+        self.assertEqual(self.levels("Start-Process -FilePath powerpnt -ArgumentList 'a.pptx'"), ["notice"])
+        self.assertEqual(self.levels("Invoke-Item report.xlsx"), ["notice"])
+        self.assertEqual(self.levels("Start-Process setup.exe"), ["ask"])
+        self.assertEqual(self.levels("Start-Process https://x.test"), ["ask"])
+        self.assertEqual(self.levels("Start-Process x -Verb RunAs"), ["serious"])
+        self.assertEqual(self.levels("Remove-Item a.txt"), ["notice"])
+        self.assertEqual(self.levels("Invoke-WebRequest https://x.test"), ["serious"])
 
     def test_clean(self):
         self.assert_clean(

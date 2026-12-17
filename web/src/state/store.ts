@@ -9,7 +9,7 @@ export type * from './types'
 
 let state: State = {
   ready: false, ws: null, view: 'idle', pending: null, block: 0, sel: 0, running: false, at: null,
-  history: [], chats: null, shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], chat: { url: '', open: false }, watch: true, mode: 0, back: 0, theme: 'light',   // as the page's CSS starts, until boot() applies the saved theme
+  history: [], chats: null, shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], chat: { url: '', open: false }, watch: true, mode: 0, back: 0, flagged: 1, theme: 'light',   // as the page's CSS starts, until boot() applies the saved theme
   status: { msg: 'Starting…', kind: 'idle' }, modal: null, help: false,
 }
 const listeners = new Set<() => void>()
@@ -52,7 +52,7 @@ export async function boot(bridge: Api) {
   const st = await api.init()
   applyTheme(st.theme)
   home({
-    ready: true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, watch: st.watch, todo: st.todo ?? state.todo, procs: st.procs ?? [], chat: st.chat ?? state.chat,
+    ready: true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, flagged: st.flagged ?? 1, watch: st.watch, todo: st.todo ?? state.todo, procs: st.procs ?? [], chat: st.chat ?? state.chat,
     status: {
       msg: !st.workspace ? 'Choose a workspace folder to start.'
          : st.chat?.open ? 'Ready. Start a new chat in the chat window and write your task.'
@@ -259,6 +259,7 @@ export const cmd = {
   closeOutput: () => home(),
   setMode(mode: number) { set({ mode }); void api.set_mode(mode) },
   setBack(back: number) { set({ back }); void api.set_back(back) },
+  setFlagged(flagged: number) { set({ flagged }); void api.set_flagged(flagged) },
   setWatch(watch: boolean) { set({ watch }); void api.set_watch(watch) },
   async toggleTheme() { switchTheme(await api.set_theme(state.theme === 'dark' ? 'light' : 'dark')) },
 }

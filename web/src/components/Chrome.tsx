@@ -28,6 +28,11 @@ const BACK = [
   { value: '1', label: tip('Paste', "Shotgun also pastes them into the chat's message box; you press Enter") },
   { value: '2', label: tip('Send', 'Shotgun pastes and sends them, so the AI carries on by itself. With Auto all, the loop runs hands-free') },
 ]
+const FLAGGED = [
+  { value: '0', label: tip('Ask all', 'Every finding of the script check waits for you, even opening a document') },
+  { value: '1', label: tip('Ask risky', 'Opening documents and deleting inside the workspace run; anything else the check flags waits for you') },
+  { value: '2', label: tip('Never ask', 'Scripts run whatever the check finds. The review still lists it, and Undo last turn restores the workspace') },
+]
 const BACK_HINT = [
   'Results go on the clipboard. You paste them.',
   'Shotgun pastes the results. You press Enter.',
@@ -228,6 +233,11 @@ export function Sidebar() {
           <span className="setting-label">Results</span>
           <GlassTabs key={s.theme} aria-label="What Shotgun does with results" value={String(s.back)} onValueChange={(v) => cmd.setBack(Number(v))}
             options={BACK} highlightClassName={s.back === 2 ? risky : undefined} />
+        </div>
+        <div className="setting-group">
+          <span className="setting-label">Flagged scripts</span>
+          <GlassTabs key={s.theme} aria-label="Which findings of the script check wait for you" value={String(s.flagged)} onValueChange={(v) => cmd.setFlagged(Number(v))}
+            options={FLAGGED} highlightClassName={s.flagged === 2 ? risky : undefined} />
         </div>
         <div className="setting-row watch" title="Pick up @@ACTIONS blocks from the clipboard">
           {/* the switch draws on a canvas, so it takes a literal color, not var(--fill) */}

@@ -1,6 +1,10 @@
 """What a PS or PY script does that the user should see before it runs: paths outside the workspace,
 the network, the registry, deletes, and anything that can't be checked. A flagged script never runs on
-its own (see the approval modes).
+its own (see the approval modes) unless the "flagged scripts" setting says otherwise.
+
+Each finding has a level: a notice (reversible or ordinary: opening a document, deleting inside the
+workspace), something to ask about (can't be checked, leaves the workspace) or serious (network,
+registry, running code built at run time, ending processes). The setting decides which levels wait.
 
 The script is read, never run. That catches mistakes and careless scripts, not one written to get past
 the check (a path can be built from pieces at run time), so it is a safety net, not a sandbox. Both
@@ -19,8 +23,37 @@ from .constants import SHOTGUN_DIR, Settings
 from .protocol import Action
 
 MAX_FLAGS = 10
+NOTICE, ASK, SERIOUS = "notice", "ask", "serious"
+POLICIES = ("all", "risky", "never")        # what waits: every finding / asks and serious / nothing
+OPENS = "opens a file or program"
 NETWORK, REGISTRY, DELETES, PROCESS = "uses the network", "uses the registry", "deletes files", "ends a process"
 ENVIRONMENT = "reads environment variables, which point outside the workspace"
+NOTICE_TEXT = (DELETES, ENVIRONMENT, "uses the system temp folder", OPENS)
+SERIOUS_TEXT = (NETWORK, REGISTRY, PROCESS, "runs code", "calls Windows directly", "runs a macro", "runs a program",
+                "sends ", "loads a program", "changes macros", "as administrator")
+# What Start-Process, os.startfile and explorer may open without asking: documents and ordinary apps.
+OPEN_EXT = set(".pptx .ppt .potx .xlsx .xlsm .xls .csv .docx .doc .dotx .pdf .txt .md .png .jpg .jpeg .gif .bmp".split())
+OPEN_APPS = {"powerpnt", "winword", "excel", "notepad", "explorer", "mspaint", "code", "onenote", "calc"}
+
+
+def level_of(why: str) -> str:
+    return (NOTICE if any(t in why for t in NOTICE_TEXT) else
+            SERIOUS if any(t in why for t in SERIOUS_TEXT) else ASK)
+
+
+def waits(level: str, policy: str) -> bool:
+    """Whether a finding of this level keeps the script from running on its own."""
+    return policy == "all" or (policy == "risky" and level != NOTICE)
+
+
+def opens_ok(target: str) -> bool:
+    """A document or an ordinary app, by name: what opening is a notice rather than a question."""
+    t = target.strip().strip("\"'").replace("/", "\\").rsplit("\\", 1)[-1].lower()
+    stem, dot, ext = t.rpartition(".")
+    if not dot:
+        return t in OPEN_APPS
+    return f".{ext}" in OPEN_EXT or (ext == "exe" and stem in OPEN_APPS)
+
 OFFICE_PROGID = re.compile(r"(Word|Excel|PowerPoint)\.Application(\.\d+)?", re.I)
 # Methods of COM and .NET objects that reach past the file being worked on.
 COM_METHODS = {"run": "runs a macro or a program", "exec": "runs a program", "shell": "runs a program",
@@ -59,10 +92,13 @@ class _Found:
         if SHOTGUN_DIR in low and low[low.index(SHOTGUN_DIR) + 1:][:1] != ["out"]:
             self.add(line, "touches Shotgun's own folder (backups and history)")
 
-    def result(self) -> list[str]:
-        out = [f"line {n}: {why}" for why, n in sorted(self.items.items(), key=lambda i: (i[1], i[0]))]
+    def result(self) -> list[tuple[str, str]]:
+        """(level, "line N: why") for each finding, in line order."""
+        out = [(level_of(why), f"line {n}: {why}") for why, n in sorted(self.items.items(), key=lambda i: (i[1], i[0]))]
         if len(out) > MAX_FLAGS:
-            out = out[:MAX_FLAGS] + [f"and {len(out) - MAX_FLAGS} more"]
+            rest = out[MAX_FLAGS:]
+            top = SERIOUS if any(l == SERIOUS for l, _ in rest) else ASK if any(l == ASK for l, _ in rest) else NOTICE
+            out = out[:MAX_FLAGS] + [(top, f"and {len(rest)} more")]
         return out
 
 
@@ -91,7 +127,7 @@ BAD_SUBMODULES = {"logging.config", "logging.handlers"}
 # Modules that other modules hand out (shutil.os, logging.sys, numpy.ctypeslib).
 HIDDEN_MODULES = {"os", "sys", "subprocess", "builtins", "ctypes", "ctypeslib", "importlib", "socket"}
 OS_WHY = {**dict.fromkeys("remove unlink rmdir removedirs truncate".split(), DELETES),
-          **dict.fromkeys("system popen startfile posix_spawn".split(), "starts other programs"),
+          **dict.fromkeys("system popen posix_spawn".split(), "starts other programs"),
           **dict.fromkeys("kill killpg".split(), PROCESS),
           **dict.fromkeys("environ environb getenv expandvars putenv".split(), ENVIRONMENT),
           **dict.fromkeys("symlink link".split(), "creates a link, which can point outside the workspace"),
@@ -200,6 +236,11 @@ def _python_call(found: _Found, n: ast.Call, aliases):
             found.add(n.lineno, f"controls another program through COM: {text or 'named at run time'}")
     elif (name.startswith("read_") or name == "urlopen") and text and re.match(r"(https?|ftp)://", text, re.I):
         found.add(n.lineno, NETWORK)
+    elif name == "startfile":
+        if text is not None and opens_ok(text):
+            found.add(n.lineno, f"{OPENS}: {text[:60]}")
+        else:
+            found.add(n.lineno, f"starts other programs: {(text or 'named at run time')[:60]}")
     elif name == "read_pickle":
         found.add(n.lineno, "loads a pickle, which can run code")
 
@@ -264,6 +305,7 @@ COMMAND_WHY = {c: why for why, names in (
     (PROCESS, "stop-process spps kill taskkill stop-service"),
     ("runs code built at run time", "invoke-expression iex invoke-command icm"),
 ) for c in names.split()}
+OPEN_COMMANDS = {"start-process", "start", "saps", "invoke-item", "ii", "explorer", "explorer.exe"}
 SAFE_TYPES = set("""
     array bool byte char console convert datetime decimal double float gc guid int int32 int64 long math
     regex string stringcomparison timespan globalization.cultureinfo io.compression.zipfile
@@ -334,6 +376,8 @@ def _command(found: _Found, line: int, name, args: list, own: set):
     low = re.sub(r"^microsoft\.powershell\.\w+\\", "", name.lower())
     if low in own:
         return
+    if low in OPEN_COMMANDS:
+        return _opens(found, line, low, args)
     if low in COMMAND_WHY:
         return found.add(line, f"{COMMAND_WHY[low]} ({name})")
     if low not in SAFE_COMMANDS:
@@ -354,6 +398,23 @@ def _command(found: _Found, line: int, name, args: list, own: set):
             found.add(line, f"controls another program through COM: {what or 'named at run time'}")
         elif not com and not SAFE_NEW.fullmatch(what):
             found.add(line, f"creates a {what[:60] or 'object named at run time'}, which can't be checked")
+
+
+def _opens(found: _Found, line: int, low: str, args: list):
+    """Start-Process, Invoke-Item, explorer: a document or an ordinary app is a notice; anything else
+    (an unknown program, a link, as administrator) is a question."""
+    lower = [a.lower() for a in args]
+    if "-verb" in lower and lower[lower.index("-verb") + 1:][:1] == ["runas"]:
+        return found.add(line, "starts a program as administrator")
+    if "-filepath" in lower and lower.index("-filepath") + 1 < len(args):
+        target = args[lower.index("-filepath") + 1]
+    else:
+        target = next((a for a in args if not a.startswith("-")), "")
+    target = re.sub(r"^/select,", "", target, flags=re.I)
+    if target and opens_ok(target) and not re.match(r"[a-z]+://", target, re.I):
+        found.add(line, f"{OPENS}: {target[:60]}")
+    else:
+        found.add(line, f"starts other programs: {target[:60] or 'named at run time'}")
 
 
 def _member(found: _Found, line: int, n: dict):
@@ -379,9 +440,9 @@ def _member(found: _Found, line: int, n: dict):
         found.add(line, f"runs code or changes macros (.{name})")
 
 
-def script_risks(root, a: Action, powershell: str = Settings.powershell) -> list[str]:
-    """Why a PS or PY action shouldn't run without the user looking at it, as "line N: reason"
-    (lines of the script). Empty for a script that looks harmless and for every other action."""
+def script_report(root, a: Action, powershell: str = Settings.powershell) -> list[tuple[str, str]]:
+    """Everything worth knowing about a PS or PY action, as (level, "line N: reason"), the lines being
+    the script's. Empty for a script that looks harmless and for every other action."""
     if a.kind not in ("PS", "PY"):
         return []
     found = _Found(root)
@@ -393,3 +454,14 @@ def script_risks(root, a: Action, powershell: str = Settings.powershell) -> list
     except Exception as e:                  # a check that breaks must never let the script through
         found.add(1, f"couldn't be checked ({type(e).__name__})")
     return found.result()
+
+
+def script_risks(root, a: Action, powershell: str = Settings.powershell, policy: str = "risky") -> list[str]:
+    """Why a PS or PY action shouldn't run without the user looking at it, as "line N: reason",
+    under the flagged-scripts policy (see POLICIES); the rest are in script_notes."""
+    return [t for l, t in script_report(root, a, powershell) if waits(l, policy)]
+
+
+def script_notes(root, a: Action, powershell: str = Settings.powershell, policy: str = "risky") -> list[str]:
+    """What script_risks leaves out under the policy: shown in the review, doesn't stop the script."""
+    return [t for l, t in script_report(root, a, powershell) if not waits(l, policy)]

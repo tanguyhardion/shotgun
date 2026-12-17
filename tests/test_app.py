@@ -53,6 +53,8 @@ class DescribeTest(unittest.TestCase):
     def test_flags(self):
         self.assertEqual(self.one('@@PY\nprint(1)\n@@END')["flags"], [])
         self.assertIn("network", self.one('@@PY\nimport requests\n@@END')["flags"][0])
+        d = self.one('@@PY\nimport os\nos.remove("a")\n@@END')       # a notice: shown, doesn't wait
+        self.assertEqual((d["flags"], len(d["notes"])), ([], 1))
 
     def test_todo(self):
         d = self.one('@@TODO goal="x"\n[x] a\n[ ] b\n@@END')

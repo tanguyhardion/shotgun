@@ -709,7 +709,7 @@ class App:
         self.reject_btn.configure(state="normal")
         mode = self.mode_var.get()
         read_only = all(a.kind in core.READ_ONLY for a in actions)
-        flagged = mode == MODES[2] and any(core.script_risks(self.ws.root, a) for a in actions)
+        flagged = mode == MODES[2] and any(core.script_risks(self.ws.root, a, policy=self.cfg.get("flagged", "risky")) for a in actions)
         if not core.needs_user(actions) and not flagged and (mode == MODES[2] or (mode == MODES[1] and read_only)):
             self._run()
         else:
@@ -721,7 +721,7 @@ class App:
         if not sel or not self.pending:
             return
         a = self.pending[int(sel[0])]
-        flags = "".join(f"CHECK BEFORE RUNNING, {f}\n" for f in core.script_risks(self.ws.root, a))
+        flags = "".join(f"CHECK BEFORE RUNNING, {f}\n" for f in core.script_risks(self.ws.root, a, policy=self.cfg.get("flagged", "risky")))
         text = (flags + "\n" if flags else "") + (core.preview(self.ws, a) or " ")
         self._set_text(self.preview, text, diff=a.kind in ("EDIT", "WRITE"))
 

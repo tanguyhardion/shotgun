@@ -31,11 +31,12 @@ export const api: Api = {
       { text: 'Fix the revenue formula in build.py', state: 'todo' as const },
       { text: 'Export the report to PDF through Word', state: 'todo' as const },
     ] }
-    return { workspace: params.has('nows') ? null : ws, mode: 0, back: 0, watch: true, todo, procs: params.has('procs') ? procs : [],
+    return { workspace: params.has('nows') ? null : ws, mode: 0, back: 0, flagged: 1, watch: true, todo, procs: params.has('procs') ? procs : [],
              theme: (params.get('theme') || 'light') as Theme, chat: { url: '', open: false } }
   },
   async set_mode() {},
   async set_back() {},
+  async set_flagged() {},
   async set_watch() {},
   async set_theme(t) { return t },
   async choose_workspace() { return ws },

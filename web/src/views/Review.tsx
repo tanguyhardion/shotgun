@@ -134,6 +134,7 @@ function Preview({ a, i }: { a: Action; i: number }) {
       </div>
       <div className="preview-body">
         {!!a.flags?.length && <Flags flags={a.flags} />}
+        {!!a.notes?.length && <Notes notes={a.notes} />}
         {a.mode === 'diff' ? <Diff text={a.body} />
           : a.mode === 'create' ? <Code text={a.body.replace(/\n$/, '')} cls="add" />
           : a.mode === 'code' ? <Code text={a.body} />
@@ -265,7 +266,18 @@ const Flags = ({ flags }: { flags: string[] }) => (
     <div>
       <b>Check this script before you run it.</b>
       <ul className="flags">{flags.map((f) => <li key={f}>{f}</li>)}</ul>
-      <div className="notice-more">It never runs on its own. The check reads the script and can miss things.</div>
+      <div className="notice-more">It doesn't run on its own. The check reads the script and can miss things.</div>
+    </div>
+  </div>
+)
+
+/** What the check found that doesn't stop the script. */
+const Notes = ({ notes }: { notes: string[] }) => (
+  <div className="notice">
+    <Icon name="alert" />
+    <div>
+      <b>The script check noted:</b>
+      <ul className="flags">{notes.map((f) => <li key={f}>{f}</li>)}</ul>
     </div>
   </div>
 )

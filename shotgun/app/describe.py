@@ -14,9 +14,11 @@ def _lines(n: int) -> str:
     return f"{n} line" + ("" if n == 1 else "s")
 
 
-def describe(ws: core.Workspace, a: core.Action, powershell: str = core.Settings.powershell) -> dict:
+def describe(ws: core.Workspace, a: core.Action, powershell: str = core.Settings.powershell,
+             policy: str = "risky") -> dict:
     """One action as the page shows it: list row plus the full preview. "flags" says why a script
-    waits for the user even in "Auto-run everything"."""
+    waits for the user even in "Auto-run everything" (under the flagged-scripts policy); "notes" are
+    what the check found that doesn't stop it."""
     text = core.preview(ws, a) or ""
     head, _, body = text.partition("\n\n")
     fails = body.startswith("WILL FAIL:")
@@ -54,10 +56,12 @@ def describe(ws: core.Workspace, a: core.Action, powershell: str = core.Settings
         stats = _lines(len(a.body.strip().splitlines()))
     label = a.label()
     target = a.attrs.get("goal") or "task list" if a.kind == "TODO" else label[len(a.kind):].strip()
+    report = core.script_report(ws.root, a, powershell)
     d = {"kind": a.kind, "group": _group(a.kind), "target": target,
          "label": label, "head": head, "body": body, "mode": mode, "stats": stats, "fails": fails,
          "lang": "powershell" if a.kind == "PS" else "python" if a.kind == "PY" else "",
-         "flags": core.script_risks(ws.root, a, powershell)}
+         "flags": [t for l, t in report if core.waits(l, policy)],
+         "notes": [t for l, t in report if not core.waits(l, policy)]}
     if a.kind == "ASK":
         d.update(question=a.attrs["question"], options=a.options,
                  multi=core.truthy(a.attrs.get("multi", "false")))
