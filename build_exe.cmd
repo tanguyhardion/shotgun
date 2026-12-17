@@ -1,6 +1,7 @@
 @echo off
 rem Builds a single-file Shotgun.exe (dist\Shotgun.exe) with PyInstaller.
 rem Bundles the Python code, the page (ui\), the AI's resources and, when present, the skills folder.
+rem (--add-data sources are absolute: PyInstaller resolves relative ones against the spec folder, build\.)
 rem Uses .venv (made by setup.cmd); the built page in ui\ is committed, so Node.js isn't needed.
 setlocal
 cd /d "%~dp0"
@@ -24,20 +25,20 @@ if errorlevel 1 (
 )
 
 set "SKILLS="
-if exist "skills\docx\SKILL.md" set "SKILLS=--add-data skills;skills"
+if exist "skills\docx\SKILL.md" set SKILLS=--add-data "%~dp0skills;skills"
 
 echo Building dist\Shotgun.exe ...
 "%VPY%" -m PyInstaller --noconfirm --clean --onefile --windowed ^
     --name Shotgun ^
-    --icon ui\shotgun.ico ^
-    --paths . ^
-    --add-data "ui;ui" ^
-    --add-data "shotgun\resources;shotgun\resources" ^
+    --icon "%~dp0ui\shotgun.ico" ^
+    --paths "%~dp0." ^
+    --add-data "%~dp0ui;ui" ^
+    --add-data "%~dp0shotgun\resources;shotgun\resources" ^
     %SKILLS% ^
     --collect-all webview ^
     --hidden-import clr ^
     --distpath dist --workpath build --specpath build ^
-    tools\entry.py
+    "%~dp0tools\entry.py"
 if errorlevel 1 (
     echo Build failed.
     goto :fail
