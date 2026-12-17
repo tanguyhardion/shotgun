@@ -1,6 +1,6 @@
 @echo off
 rem Builds a single-file Shotgun.exe (dist\Shotgun.exe) with PyInstaller.
-rem Bundles the Python code, the page (ui\), the AI's resources and, when present, the skills folder.
+rem Bundles the Python code, the page (ui\), the AI's resources and the skills folder (fetched first if missing).
 rem (--add-data sources are absolute: PyInstaller resolves relative ones against the spec folder, build\.)
 rem Uses .venv (made by setup.cmd); the built page in ui\ is committed, so Node.js isn't needed.
 setlocal
@@ -24,8 +24,16 @@ if errorlevel 1 (
     goto :fail
 )
 
-set "SKILLS="
-if exist "skills\docx\SKILL.md" set SKILLS=--add-data "%~dp0skills;skills"
+if not exist "skills\docx\SKILL.md" (
+    echo The skills are missing: fetching them with get_skills.ps1 ...
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0get_skills.ps1"
+)
+if not exist "skills\docx\SKILL.md" (
+    echo Could not get the skills, and an exe without them can't help with Word, Excel, PowerPoint or PDF files.
+    echo Run get_skills.ps1 on a connection that can reach github.com, then build again.
+    goto :fail
+)
+set SKILLS=--add-data "%~dp0skills;skills"
 
 echo Building dist\Shotgun.exe ...
 "%VPY%" -m PyInstaller --noconfirm --clean --onefile --windowed ^
