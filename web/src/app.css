@@ -314,6 +314,7 @@
   .dialog-btn.danger { background: #c4264f; color: #fff; }
   .dialog-btn.solid:hover, .dialog-btn.danger:hover { filter: brightness(1.1); }
   .settings { gap: 16px; }
+  .settings-scroll { display: flex; flex-direction: column; gap: 16px; min-height: 0; max-height: min(58vh, 560px); overflow-y: auto; overflow-x: hidden; margin-right: -8px; padding-right: 8px; }
   .settings-group { display: flex; flex-direction: column; gap: 8px; }
   .settings-group h3 { margin: 0; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); }
   .settings-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-2); }
@@ -323,6 +324,20 @@
   .settings-input .dialog-btn { flex: none; height: 40px; }
   .settings-input .dialog-btn:disabled { opacity: .4; cursor: default; filter: none; }
   .settings-row > div { width: 100%; justify-content: space-between; }
+  .settings-fold { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; padding: 2px 6px 2px 0; border: 0; background: none; color: var(--ink-3); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; }
+  .settings-fold:hover { color: var(--ink); }
+  .settings-fold .ico { transition: rotate .15s ease; }
+  .settings-fold .ico.turned { rotate: -90deg; }
+  .tool-picker { display: flex; flex-direction: column; gap: 2px; }
+  .tool-title { margin-bottom: 2px; font-size: 13px; color: var(--ink-2); }
+  .tool-option { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: 10px; background: none; color: var(--ink-2); font-size: 12.5px; text-align: left; }
+  .tool-option:hover { background: var(--muted); color: var(--ink); }
+  .tool-option[aria-checked='true'] { color: var(--ink); }
+  .tool-option[aria-checked='true'] .ico { color: var(--brand); }
+  .tool-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 12px; }
+  .tool-version { flex: none; color: var(--ink-3); font-size: 11.5px; }
+  .tool-other { align-self: flex-start; margin: 2px 0 2px 28px; padding: 2px 0; border: 0; background: none; color: var(--brand); font-size: 12px; }
+  .tool-other:hover { text-decoration: underline; }
   .settings-note { font-size: 11.5px; color: var(--ink-3); }
   .settings-note.bad { color: var(--bad); }
   .help-btn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--ink-3); }

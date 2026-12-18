@@ -138,6 +138,10 @@ export const cmd = {
     set({ themePref })
     switchTheme(await api.set_theme(themePref))
   },
+  scriptTools: () => api.script_tools(),
+  setPython: (path: string) => api.set_python(path),
+  setPowershell: (exe: string) => api.set_powershell(exe),
+  pickProgram: () => api.pick_program(),
   setChatRestore(chatRestore: boolean) { set({ chatRestore }); void api.set_chat_restore(chatRestore) },
   /** Saves the chat's address; returns what's wrong with it, or null. */
   async setChatUrl(url: string) {

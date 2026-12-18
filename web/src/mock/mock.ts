@@ -32,15 +32,26 @@ export const api: Api = {
       { text: 'Export the report to PDF through Word', state: 'todo' as const },
     ] }
     return { workspace: params.has('nows') ? null : ws, mode: 0, back: 0, flagged: 1, watch: true, todo, procs: params.has('procs') ? procs : [],
-             theme: (params.get('theme') || 'light') as Theme, themePref: 'system' as const, chatRestore: true, chat: { url: '', open: false } }
+             theme: (params.get('theme') || localStorage.getItem('mock-theme') || 'light') as Theme, themePref: 'system' as const, chatRestore: true, chat: { url: '', open: false } }
   },
   async set_mode() {},
   async set_back() {},
   async set_flagged() {},
   async set_watch() {},
-  async set_theme(t) { return t === 'system' ? 'light' : t },
+  // remembered in the browser, as the app remembers it in its settings file (an explicit ?theme= still wins)
+  async set_theme(t) { const r = t === 'system' ? 'light' : t; localStorage.setItem('mock-theme', r); return r },
   async set_chat_url(url) { return /\./.test(url) ? { url, open: false } : { url: '', open: false, error: "That isn't a web address." } },
   async set_chat_restore() {},
+  async script_tools() {
+    await new Promise((r) => setTimeout(r, 600))
+    return {
+      python: { chosen: '', using: 'C:\\Python312\\python.exe', found: [{ path: 'C:\\Python312\\python.exe', version: '3.12.4' }, { path: 'C:\\Program Files\\Python313\\python.exe', version: '3.13.1' }] },
+      powershell: { chosen: '', using: 'powershell', found: [{ value: 'powershell', version: '5.1.22621.4391' }, { value: 'pwsh', version: '7.4.6' }] },
+    }
+  },
+  async set_python(path) { return path.endsWith('.exe') || !path ? { path, version: '3.12.4' } : { error: "That isn't a Python 3 that runs." } },
+  async set_powershell(exe) { return !exe || /pwsh|powershell/.test(exe) ? { value: exe || 'powershell', version: '7.4.6' } : { error: "That isn't a PowerShell that runs." } },
+  async pick_program() { return 'D:\\tools\\python\\python.exe' },
   async choose_workspace() { return ws },
   async open_workspace() {},
   async read_clipboard() { emit('status', { msg: 'No @@ACTIONS block on the clipboard.', kind: 'idle' }) },

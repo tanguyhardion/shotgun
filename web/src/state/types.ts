@@ -31,6 +31,8 @@ export type PickedFile = { path: string; name: string; inside: boolean; exists: 
 export type Theme = 'light' | 'dark'
 /** What the user picks: a theme, or whatever Windows is set to (read at startup). */
 export type ThemePref = Theme | 'system'
+/** Settings, Advanced: the Pythons or PowerShells found (a Python by `path`, a PowerShell by the `value` Shotgun runs). */
+export type ScriptTool = { chosen: string; using: string; found: { path?: string; value?: string; version: string }[] }
 /** A past turn in the chat history. actions: [label, status] pairs. */
 export type PastTurn = { turn: number; time: string; summary: string; actions: [string, string][]; changed: string[] }
 export type PastChat = { id: number; current: boolean; title: string; started: string; ended: string; changed: string[]; turns: PastTurn[] }
@@ -49,6 +51,10 @@ export type Api = {
   set_theme(theme: ThemePref): Promise<Theme>
   set_chat_url(url: string): Promise<Chat & { error?: string }>
   set_chat_restore(on: boolean): Promise<unknown>
+  script_tools(): Promise<{ python: ScriptTool; powershell: ScriptTool }>
+  set_python(path: string): Promise<{ path?: string; version?: string; error?: string }>
+  set_powershell(exe: string): Promise<{ value?: string; version?: string; error?: string }>
+  pick_program(): Promise<string | null>
   choose_workspace(): Promise<Workspace | null>
   open_workspace(): Promise<unknown>
   read_clipboard(): Promise<unknown>

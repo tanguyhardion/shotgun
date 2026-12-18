@@ -1,7 +1,8 @@
 // The settings dialog, opened by the gear in the top bar. Starts small: the chat site's address,
 // whether the chat window comes back at startup, and the theme. Approval, Results and Flagged
-// scripts stay in the sidebar, where they're changed often.
-import { useState } from 'react'
+// scripts stay in the sidebar, where they're changed often. Advanced (folded): the Python and the
+// PowerShell that run the AI's scripts.
+import { useEffect, useState } from 'react'
 
 import { GlassTabs } from '@/components/liquid-glass'
 import { Switch } from '@/components/liquid-glass/controls/Switch'
@@ -9,7 +10,8 @@ import {
   GlassDialog, GlassDialogContent, GlassDialogDescription, GlassDialogFooter, GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog'
 
-import { cmd, getState, useStore, type ThemePref } from '@/state/store'
+import { Icon } from './icons'
+import { cmd, getState, useStore, type ScriptTool, type ThemePref } from '@/state/store'
 
 const THEMES: { value: ThemePref; label: string }[] = [
   { value: 'light', label: 'Light' },
@@ -46,6 +48,7 @@ function Body() {
         Approval, Results and Flagged scripts are at the bottom of the sidebar.
       </GlassDialogDescription>
 
+      <div className="settings-scroll">
       <section className="settings-group">
         <h3>Chat</h3>
         <label className="settings-field">
@@ -82,9 +85,90 @@ function Body() {
         <span className="settings-note">Windows follows the Windows setting as Shotgun starts.</span>
       </section>
 
+      <Advanced />
+      </div>
+
       <GlassDialogFooter>
         <button type="button" className="dialog-btn solid" autoFocus onClick={() => cmd.setSettings(false)}>Done</button>
       </GlassDialogFooter>
+    </div>
+  )
+}
+
+/** The folded section: which Python and which PowerShell run the AI's scripts. */
+function Advanced() {
+  const [open, setOpen] = useState(false)
+  const [tools, setTools] = useState<{ python: ScriptTool; powershell: ScriptTool } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  // looked for when first opened: finding them starts programs, which takes a moment
+  useEffect(() => {
+    if (open && !tools) void cmd.scriptTools().then(setTools)
+  }, [open, tools])
+  const python = async (path: string) => {
+    const res = await cmd.setPython(path)
+    setError(res.error ?? null)
+    if (!res.error && tools) setTools({ ...tools, python: { ...tools.python, chosen: path, using: res.path ?? path } })
+  }
+  const powershell = async (exe: string) => {
+    const res = await cmd.setPowershell(exe)
+    setError(res.error ?? null)
+    if (!res.error && tools) setTools({ ...tools, powershell: { ...tools.powershell, chosen: exe, using: res.value ?? (exe || 'powershell') } })
+  }
+  const other = async (set: (v: string) => Promise<void>) => {
+    const path = await cmd.pickProgram()
+    if (path) await set(path)
+  }
+  return (
+    <section className="settings-group">
+      <button type="button" className="settings-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="chev" className={open ? '' : 'turned'} />Advanced
+      </button>
+      {open && (
+        !tools ? <span className="settings-note">Looking for Python and PowerShell…</span> : (
+          <>
+            <ToolPicker title="Python for scripts" note="Automatic picks a Python installed on this PC, and falls back to Shotgun's own."
+              auto={{ selected: !tools.python.chosen, using: tools.python.using }}
+              options={tools.python.found.map((f) => ({ key: f.path!, label: f.path!, version: f.version, selected: tools.python.chosen === f.path }))}
+              custom={tools.python.chosen && !tools.python.found.some((f) => f.path === tools.python.chosen) ? tools.python.chosen : ''}
+              onPick={(v, key) => void python(v === 'auto' ? '' : key)} onOther={() => void other(python)} />
+            <ToolPicker title="PowerShell for scripts" note="Windows PowerShell is on every PC; PowerShell 7 (pwsh) is optional."
+              options={tools.powershell.found.map((f) => ({ key: f.value!, label: f.value === 'pwsh' ? 'PowerShell 7 (pwsh)' : 'Windows PowerShell', version: f.version,
+                selected: (tools.powershell.chosen || 'powershell') === f.value }))}
+              custom={tools.powershell.chosen && !tools.powershell.found.some((f) => f.value === tools.powershell.chosen) ? tools.powershell.chosen : ''}
+              onPick={(_, key) => void powershell(key === 'powershell' ? '' : key)} onOther={() => void other(powershell)} />
+            {error && <span className="settings-note bad" role="alert">{error}</span>}
+            <span className="settings-note">A program is run once to check it before it's saved. New scripts use it straight away.</span>
+          </>
+        )
+      )}
+    </section>
+  )
+}
+
+type Option = { key: string; label: string; version?: string; selected: boolean }
+
+function ToolPicker({ title, note, auto, options, custom, onPick, onOther }: {
+  title: string; note: string
+  auto?: { selected: boolean; using: string }
+  options: Option[]; custom: string
+  onPick: (kind: 'auto' | 'option', key: string) => void
+  onOther: () => void
+}) {
+  const row = (key: string, selected: boolean, label: string, version?: string, kind: 'auto' | 'option' = 'option') => (
+    <button type="button" role="radio" aria-checked={selected} key={`${kind}:${key}`} className="tool-option" onClick={() => onPick(kind, key)}>
+      <Icon name={selected ? 'dot' : 'circle'} />
+      <span className="tool-label" title={label}>{label}</span>
+      {version && <span className="tool-version">{version}</span>}
+    </button>
+  )
+  return (
+    <div className="tool-picker" role="radiogroup" aria-label={title}>
+      <span className="tool-title">{title}</span>
+      {auto && row('', auto.selected, `Automatic: ${auto.using}`, undefined, 'auto')}
+      {options.map((o) => row(o.key, o.selected, o.label, o.version))}
+      {custom && row(custom, true, custom)}
+      <button type="button" className="tool-other" onClick={onOther}>Other program…</button>
+      <span className="settings-note">{note}</span>
     </div>
   )
 }
