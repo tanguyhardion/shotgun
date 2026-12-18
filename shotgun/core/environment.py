@@ -91,7 +91,7 @@ def detect_environment(settings: Settings | None = None) -> str:
              "git": shutil.which("git"), "Node.js": shutil.which("node")}
     return "\n".join([
         f"- OS: Windows {platform.release()} (build {platform.version()}). No Linux tools, no WSL.",
-        f"- PowerShell {ps_ver} ({s.powershell}.exe)",
+        f"- PowerShell {ps_ver} ({s.powershell if s.powershell.lower().endswith('.exe') else s.powershell + '.exe'})",
         f"- Python {_python_version(py)} at {py}",
         f"- Python libraries installed: {', '.join(have) or 'none'}",
         f"- Not installed: {', '.join(missing) or 'none'}",

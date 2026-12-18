@@ -17,7 +17,7 @@ export function Dialogs() {
   return (
     <GlassDialog open={modal !== null} onOpenChange={(open: boolean) => { if (!open) modal?.resolve(null) }}>
       {shown && (
-        <GlassDialogContent className={shown.m.wide ? 'dialog-wide' : ''}>
+        <GlassDialogContent tint={0.82} className={shown.m.wide ? 'dialog-wide' : ''}>
           <Body key={shown.n} m={shown.m} />
         </GlassDialogContent>
       )}

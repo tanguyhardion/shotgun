@@ -18,7 +18,7 @@ class ScriptTools:
     def script_tools(self):
         """What the Advanced settings list: what's chosen (empty: automatic), what's in use, and the
         Pythons and PowerShells found. Starts programs to read their versions, so it takes a moment."""
-        return {"python": {"chosen": self._cfg.get("python", ""), "using": core.python_exe(),
+        return {"python": {"chosen": self._cfg.get("python", ""), "using": core.auto_python(),
                            "found": core.python_candidates()},
                 "powershell": {"chosen": self._cfg.get("powershell", ""), "using": self._settings.powershell,
                                "found": core.powershell_candidates()}}

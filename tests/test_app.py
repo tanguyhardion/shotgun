@@ -318,6 +318,16 @@ class ScriptToolsTest(unittest.TestCase):
             self.api.set_powershell("")
         self.assertEqual(self.api._settings.powershell, "powershell")
 
+    def test_launcher_listing_gives_paths_without_the_version_tag(self):
+        listing = " -V:3.12 *        C:\\Python312\\python.exe\r\n -V:3.11          C:\\Program Files\\Python311\\python.exe\r\n"
+        seen = []
+        with mock.patch("shutil.which", side_effect=lambda n: "py.exe" if n == "py" else None), \
+                mock.patch.object(core.process, "_version_of", return_value=listing), \
+                mock.patch.object(Path, "is_file", lambda p: seen.append(str(p)) or False):
+            core.python_candidates()
+        self.assertIn("C:\\Python312\\python.exe", seen)
+        self.assertIn("C:\\Program Files\\Python311\\python.exe", seen)
+
     def test_candidates_are_working_pythons(self):
         found = core.python_candidates()
         self.assertTrue(found)

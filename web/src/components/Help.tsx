@@ -9,7 +9,7 @@ export function Help() {
   const { help } = useStore()
   return (
     <GlassDialog open={help} onOpenChange={(open: boolean) => { if (!open) cmd.setHelp(false) }}>
-      <GlassDialogContent className="dialog-wide">
+      <GlassDialogContent tint={0.82} className="dialog-wide">
         <div className="dialog-body">
           <GlassDialogTitle>How Shotgun works</GlassDialogTitle>
           <GlassDialogDescription>

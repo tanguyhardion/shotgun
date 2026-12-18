@@ -61,6 +61,11 @@ def set_python(path: str):
     _auto_python.cache_clear()
 
 
+def auto_python() -> str:
+    """The Python scripts use when the user hasn't picked one."""
+    return _auto_python()
+
+
 def python_exe() -> str:
     """The Python for the AI's scripts: the one the user picked, else a global one if there is,
     else the one Shotgun runs in."""
@@ -98,7 +103,7 @@ def python_candidates() -> list[dict]:
     py = shutil.which("py")
     if py:
         out = _version_of([py, "-0p"]) or ""
-        paths += [m.group(1) for m in re.finditer(r"(\S[^\r\n]*?python[^\\/\r\n]*\.exe)\s*$", out, re.M | re.I)]
+        paths += [m.group(1) for m in re.finditer(r"([A-Za-z]:\\[^\r\n]*?\.exe)\s*$", out, re.M | re.I)]   # the path, not the -V:3.12 tag before it
     if sys.base_prefix != sys.prefix:
         paths += [str(Path(sys.base_prefix) / "python.exe"), str(Path(sys.base_prefix) / "bin" / "python3")]
     paths.append(_own_python())
