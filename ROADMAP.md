@@ -52,6 +52,7 @@ Dropped: approving single actions and allow rules (the three approval modes and 
 ## 5. Bigger bets (future)
 - [ ] **Projects.** Today a workspace is one folder. A project is one or more folders worked on together, with the path guard, the session header, memory and history covering all of them.
 - [ ] **Browser control.** Like Claude Code driving a browser: the AI opens and drives Shotgun's built-in browser in a separate window (one the user picks, or one the AI opens): click, type, navigate, read the page, take screenshots. A very big feature and a hard one: it needs a new family of actions, a way to see the page (text or screenshots through ATTACH), and approval rules for what the AI may click. For inspiration on how browser interaction is handled, look at open-source agents (OpenCode and similar open versions of Claude Code and Cowork).
+- [ ] **Scheduled tasks.** Run a saved prompt at a set time or interval (a daily inbox summary, a weekly report). Probably hard: the AI lives in a web chat, so Shotgun would have to open a new chat at that time, send the prompt (with the session header) and let it loop, hands-free, with approvals set to Auto all. Open questions: the laptop has to be on and unlocked, the chat site may ask for a login or captcha, and what runs without anyone watching (read-only tasks first, results saved to a file or shown on return). It relates to "Fully unattended work" under Out of reach.
 
 ## Out of reach
 - **Parallel subagents.** One chat, one loop. Two chats on two workspaces work, with no coordination.
