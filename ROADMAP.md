@@ -11,6 +11,7 @@ Tick items here as they ship.
 - [x] **Install missing Python libraries, with approval.** When Python is there but a library isn't, the AI should say which one it needs and run `pip install` (a PS/PY action the user approves) instead of working around it or giving up. Tell it in the template; check `detect_environment` reports what's missing, and that the risk check treats `pip install` as a normal approved step.
 - [ ] **Back up and undo edits to SharePoint files open in Office.** A SharePoint or OneDrive file that's synced to the laptop has a local path, so it can be copied like any file: find that path (from the open document's `FullName`/`Path`, which may be a URL, mapped to the synced folder) and snapshot it before the edit. Work out what undo does for a file open in Office (restoring it under the app's feet, versions kept by SharePoint) and what to tell the AI when there's no local copy to back up.
 - [ ] **Flagged scripts: Never ask also allows reading outside the workspace.** Under *Never ask*, a script that only reads paths outside the workspace runs without asking (if it isn't already so). Writing, editing or deleting outside the workspace stays flagged, whatever the setting. Needs `core/risk.py` to tell reads from writes for outside paths (Python's `ast`, PowerShell's parser), and the safe side when it can't tell.
+- [ ] **Make chats clearer.** Today what a chat is isn't obvious: closing something just starts a new one. Brainstorm what a chat is in the window (where it starts and ends, what's in it), how to start a new one on purpose, and how it ties to Copy session, Continue in new chat and the History view.
 
 ## 1. Fewer round trips (biggest win)
 - [x] **Auto-paste back.** Shotgun switches back to the chat after a run; the Results setting (Copy / Paste / Paste + send) also pastes, or pastes and sends. With Auto all, the loop runs hands-free.
@@ -33,6 +34,7 @@ Tick items here as they ship.
 - [x] **Images straight to the chat.** `ATTACH` on a picture pastes it into the chat before the results (Paste/Send), or offers **Copy picture** (Copy).
 - [x] **Show what a script changed.** After `PY`/`PS`, a short diff for the text files it touched, Office and PDF files included (by their text).
 - [x] **Git awareness.** Branch and status in the session message, plus `@@DIFF`, which falls back to Shotgun's backups outside Git.
+- [ ] **More skills.** Today only Anthropic's four document skills (docx, xlsx, pptx, pdf) ship. Browse and add others: Anthropic's own, community ones, and ones useful in a work context. Open questions: where the user picks them from (a list in the window, a folder they drop skills into), how they're fetched where the network is blocked, and how the skills list in the prompt stays short as it grows. Beyond Office files and Python, think about what else helps people work (see the ideas discussed in chat).
 
 ## 4. Safety and control (matters more as runs get more automatic)
 - [x] **Risk flags on scripts.** Paths outside the workspace, deletes, network, registry, other programs and anything that can't be checked are flagged in the review, and never run on their own.
@@ -41,7 +43,7 @@ Dropped: approving single actions and allow rules (the three approval modes and 
 
 ## 5. Bigger bets (future)
 - [ ] **Projects.** Today a workspace is one folder. A project is one or more folders worked on together, with the path guard, the session header, memory and history covering all of them.
-- [ ] **Browser control.** Like Claude Code driving a browser: the AI opens and drives Shotgun's built-in browser in a separate window (one the user picks, or one the AI opens): click, type, navigate, read the page, take screenshots. A very big feature and a hard one: it needs a new family of actions, a way to see the page (text or screenshots through ATTACH), and approval rules for what the AI may click.
+- [ ] **Browser control.** Like Claude Code driving a browser: the AI opens and drives Shotgun's built-in browser in a separate window (one the user picks, or one the AI opens): click, type, navigate, read the page, take screenshots. A very big feature and a hard one: it needs a new family of actions, a way to see the page (text or screenshots through ATTACH), and approval rules for what the AI may click. For inspiration on how browser interaction is handled, look at open-source agents (OpenCode and similar open versions of Claude Code and Cowork).
 
 ## Out of reach
 - **Parallel subagents.** One chat, one loop. Two chats on two workspaces work, with no coordination.
