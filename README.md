@@ -64,6 +64,8 @@ The **?** at the top right opens a short in-app guide to all of this.
 
 The window follows the Windows light/dark setting; the sun/moon button at the top right switches it and remembers your choice.
 
+**Settings** (the gear at the top right): the chat site's address (an open chat window goes to the new one at once), whether the chat window opens again at startup, and the theme: Light, Dark, or Windows (the Windows setting, read when Shotgun starts). Approval, Results and Flagged scripts stay at the bottom of the sidebar.
+
 To give the AI files, you can:
 - attach them to the chat directly (the AI then edits the workspace copy through actions), or
 - use **Share files…** to paste a text extract with line numbers. Files from outside the workspace can be copied in first.

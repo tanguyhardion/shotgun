@@ -29,6 +29,8 @@ export type Picture = { name: string; path: string }
 export type Output = { title: string; kind: string; ok: boolean; turn?: number; text: string; time: string; pictures?: Picture[] }
 export type PickedFile = { path: string; name: string; inside: boolean; exists: boolean }
 export type Theme = 'light' | 'dark'
+/** What the user picks: a theme, or whatever Windows is set to (read at startup). */
+export type ThemePref = Theme | 'system'
 /** A past turn in the chat history. actions: [label, status] pairs. */
 export type PastTurn = { turn: number; time: string; summary: string; actions: [string, string][]; changed: string[] }
 export type PastChat = { id: number; current: boolean; title: string; started: string; ended: string; changed: string[]; turns: PastTurn[] }
@@ -39,12 +41,14 @@ export type Todo = { goal: string; items: TodoItem[] }
 export type Chat = { url: string; open: boolean }
 
 export type Api = {
-  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; flagged?: number; watch: boolean; theme: Theme; todo?: Todo; procs?: Proc[]; chat?: Chat }>
+  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; flagged?: number; watch: boolean; theme: Theme; themePref?: ThemePref; chatRestore?: boolean; todo?: Todo; procs?: Proc[]; chat?: Chat }>
   set_mode(mode: number): Promise<unknown>
   set_back(back: number): Promise<unknown>
   set_flagged(flagged: number): Promise<unknown>
   set_watch(watch: boolean): Promise<unknown>
-  set_theme(theme: Theme): Promise<Theme>
+  set_theme(theme: ThemePref): Promise<Theme>
+  set_chat_url(url: string): Promise<Chat & { error?: string }>
+  set_chat_restore(on: boolean): Promise<unknown>
   choose_workspace(): Promise<Workspace | null>
   open_workspace(): Promise<unknown>
   read_clipboard(): Promise<unknown>
@@ -102,6 +106,9 @@ export type State = {
   /** Flagged scripts: 0 ask about every finding, 1 about risky ones, 2 never. */
   flagged: number
   theme: Theme
+  themePref: ThemePref
+  /** Open the chat window again at startup, when it was open at the end. */
+  chatRestore: boolean
   /** The AI's task list (@@TODO), kept per workspace. */
   todo: Todo
   /** Answers to the pending block's ASKs and the note on its PLAN, by action index. */
@@ -113,4 +120,6 @@ export type State = {
   modal: ModalRequest | null
   /** The help dialog (the ? in the top bar). */
   help: boolean
+  /** The settings dialog (the gear in the top bar). */
+  settings: boolean
 }

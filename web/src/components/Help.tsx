@@ -57,7 +57,7 @@ export function Help() {
             <p><b>Open chat</b> shows your AI chat (your company's LibreChat, say) in a Shotgun window. Give its address the
               first time and sign in once. In that window you copy nothing: start a new chat and write your task, and Shotgun
               puts the session message in front of your first message. It picks up the AI's block as soon as its answer
-              finishes, and hands the results back in that window as the <b>Results</b> setting says.</p>
+              finishes, and hands the results back in that window as the <b>Results</b> setting says. Change its address, or whether it opens again at startup, in <b>Settings</b> (the gear at the top).</p>
             <p>Blocks already in the chat are never picked up: copy one by hand to run it again. Pasting the session yourself
               still works too: Shotgun doesn't add it twice.</p>
 

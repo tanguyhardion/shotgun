@@ -27,7 +27,7 @@ Tick items here as they ship.
 - [x] **Plan approval.** `@@PLAN` shows a plan for the user to approve or comment on before anything runs. (Plan mode)
 - [x] **Long-running processes.** `PS`/`PY` with `background=true`, plus `@@OUTPUT id` and `@@STOP id`, for long scripts and servers.
 - [x] **Chat history.** Each chat's turns (blocks, results, files changed) kept per workspace and browsable in the window, so a past chat can be reviewed or picked up again. (/resume)
-- [ ] **Settings.** A place in the window to customize Shotgun. Brainstorm what's worth exposing: today the choices are scattered (Results, Flagged scripts, approval mode, theme, the chat site), so start by listing what exists and what users would want to change (limits, folders, defaults per workspace, the chat's behavior, window and startup).
+- [ ] **Settings.** First part done: a Settings dialog (the gear) with the chat's address, reopening the chat window at startup and the theme (Light, Dark, Windows). Still to come, if wanted: the Python and PowerShell to use for scripts, the limits (output length, timeouts), per-workspace defaults, a data section. A place in the window to customize Shotgun. Brainstorm what's worth exposing: today the choices are scattered (Results, Flagged scripts, approval mode, theme, the chat site), so start by listing what exists and what users would want to change (limits, folders, defaults per workspace, the chat's behavior, window and startup).
 - [ ] **Chat names, dates and search.** Name each chat after its first task, the way Claude does (the AI proposes the name, for example in its first block). Show each chat's date in the history, and search chats by name, content and date. The History view has no search today.
 
 ## 3. More capable

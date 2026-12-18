@@ -5,6 +5,7 @@ import { GlassToaster } from '@/components/liquid-glass/glass-toast'
 import { Sidebar, StatusBar, TopBar } from '@/components/Chrome'
 import { Dialogs } from '@/components/Dialogs'
 import { Help } from '@/components/Help'
+import { Settings } from '@/components/Settings'
 import { Tooltip } from '@/components/Tooltip'
 import { cmd, getState, useStore } from '@/state/store'
 import { History } from './views/History'
@@ -68,6 +69,7 @@ export function App() {
       </div>
       <Dialogs />
       <Help />
+      <Settings />
       <Tooltip />
       {/* Each toast gathers the page towards it as it arrives (the glass gather effect). */}
       <GlassToaster side="bottom" align="end" offset={40} />

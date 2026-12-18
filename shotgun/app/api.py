@@ -130,7 +130,8 @@ class Api(ChatWindow, Delivery, ContextCopies, ChatHistory):
         return {"workspace": self._ws_info(), "mode": MODES.index(mode) if mode in MODES else 0,
                 "back": BACK.index(back) if back in BACK else 0, "flagged": core.POLICIES.index(self._policy()),
                 "watch": self._cfg.get("watch", True), "theme": self._theme(),
-                "themePref": self._cfg.get("theme", "system"), "todo": self._todo(), "procs": self._proc_list(),
+                "themePref": self._cfg.get("theme", "system"),
+                "chatRestore": self._cfg.get("chat_restore", True), "todo": self._todo(), "procs": self._proc_list(),
                 "chat": self._chat_info()}
 
     def _todo(self):
@@ -179,7 +180,8 @@ class Api(ChatWindow, Delivery, ContextCopies, ChatHistory):
             self._last_clip = digest(self._clip.get() or "")
 
     def set_theme(self, theme: str):
-        self._cfg["theme"] = theme
+        """"light", "dark" or "system" (what Windows is set to, read at startup). Answers the one in use."""
+        self._cfg["theme"] = theme if theme in ("light", "dark", "system") else "system"
         self._save_cfg()
         titlebar(self._window, self._theme())
         if self._chat is not None:

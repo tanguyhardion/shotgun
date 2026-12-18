@@ -141,6 +141,24 @@ class ChatWindowTest(unittest.TestCase):
         self.assertTrue(self.api._cfg["chat_open"])
         self.assertIn("error", self.api.open_chat("https:// nope"))
 
+    def test_settings_change_the_address_of_an_open_chat(self):
+        self.api._emit = mock.MagicMock()
+        self.assertIn("error", self.api.set_chat_url("  "))
+        self.assertIn("error", self.api.set_chat_url("https:// nope"))
+        self.assertEqual(self.api.set_chat_url("chat.example.com"), {"url": "https://chat.example.com", "open": False})
+        self.api.open_chat()
+        info = self.api.set_chat_url("https://other.example.com/new")
+        self.assertEqual(info, {"url": "https://other.example.com/new", "open": True})
+        self.assertEqual(self.api._chat.url, "https://other.example.com/new")
+        self.assertEqual(config.load_config()["chat_url"], "https://other.example.com/new")
+        self.api.set_chat_restore(False)
+        self.assertFalse(config.load_config()["chat_restore"])
+
+    def test_theme_choice_is_light_dark_or_system(self):
+        for theme in ("dark", "light", "system", "nonsense"):
+            self.api.set_theme(theme)
+            self.assertEqual(self.api._cfg["theme"], theme if theme != "nonsense" else "system")
+
     def test_blocks_only_from_the_chat_site(self):
         self.api.open_chat("https://chat.example.com")
         block = "@@ACTIONS\n@@LIST\n@@DONE"

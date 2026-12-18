@@ -79,6 +79,9 @@ export function TopBar() {
         <button type="button" className="help-btn" aria-label="Help" title="How Shotgun works" onClick={() => cmd.setHelp(true)}>
           <Icon name="help" />
         </button>
+        <button type="button" className="help-btn" aria-label="Settings" title="Settings" onClick={() => cmd.setSettings(true)}>
+          <Icon name="gear" />
+        </button>
         <GlassButton className="w-10 !px-0" aria-label="Switch light or dark" title="Switch light / dark" onClick={() => void cmd.toggleTheme()}>
           <Icon name={s.theme === 'dark' ? 'sun' : 'moon'} />
         </GlassButton>

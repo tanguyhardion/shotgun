@@ -3,14 +3,14 @@ import { useSyncExternalStore } from 'react'
 
 import { toast } from '@/components/liquid-glass/glass-toast'
 
-import type { Action, Answer, Api, Chat, ModalRequest, Output, PickedFile, TurnDetail, Picture, Proc, State, Theme, Todo, TodoItem, Workspace } from './types'
+import type { Action, Answer, Api, Chat, ModalRequest, Output, PickedFile, TurnDetail, Picture, Proc, State, Theme, ThemePref, Todo, TodoItem, Workspace } from './types'
 
 export type * from './types'
 
 let state: State = {
   ready: false, ws: null, view: 'idle', pending: null, block: 0, sel: 0, running: false, at: null,
-  history: [], chats: null, shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], chat: { url: '', open: false }, watch: true, mode: 0, back: 0, flagged: 1, theme: 'light',   // as the page's CSS starts, until boot() applies the saved theme
-  status: { msg: 'Starting…', kind: 'idle' }, modal: null, help: false,
+  history: [], chats: null, shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], chat: { url: '', open: false }, watch: true, mode: 0, back: 0, flagged: 1, theme: 'light', themePref: 'system', chatRestore: true,   // as the page's CSS starts, until boot() applies the saved theme
+  status: { msg: 'Starting…', kind: 'idle' }, modal: null, help: false, settings: false,
 }
 const listeners = new Set<() => void>()
 const set = (patch: Partial<State>) => {
@@ -52,7 +52,7 @@ export async function boot(bridge: Api) {
   const st = await api.init()
   applyTheme(st.theme)
   home({
-    ready: true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, flagged: st.flagged ?? 1, watch: st.watch, todo: st.todo ?? state.todo, procs: st.procs ?? [], chat: st.chat ?? state.chat,
+    ready: true, themePref: st.themePref ?? 'system', chatRestore: st.chatRestore ?? true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, flagged: st.flagged ?? 1, watch: st.watch, todo: st.todo ?? state.todo, procs: st.procs ?? [], chat: st.chat ?? state.chat,
     status: {
       msg: !st.workspace ? 'Choose a workspace folder to start.'
          : st.chat?.open ? 'Ready. Start a new chat in the chat window and write your task.'
@@ -133,6 +133,18 @@ export const cmd = {
     if (ws) home({ ws })
   },
   setHelp: (help: boolean) => set({ help }),
+  setSettings: (settings: boolean) => set({ settings }),
+  async setThemePref(themePref: ThemePref) {
+    set({ themePref })
+    switchTheme(await api.set_theme(themePref))
+  },
+  setChatRestore(chatRestore: boolean) { set({ chatRestore }); void api.set_chat_restore(chatRestore) },
+  /** Saves the chat's address; returns what's wrong with it, or null. */
+  async setChatUrl(url: string) {
+    const res = await api.set_chat_url(url)
+    set({ chat: { url: res.url, open: res.open } })
+    return res.error ?? null
+  },
   openWs: () => void api.open_workspace(),
   prompt: () => void api.copy_session(),
   handoff: () => void api.copy_handoff(),
@@ -261,5 +273,5 @@ export const cmd = {
   setBack(back: number) { set({ back }); void api.set_back(back) },
   setFlagged(flagged: number) { set({ flagged }); void api.set_flagged(flagged) },
   setWatch(watch: boolean) { set({ watch }); void api.set_watch(watch) },
-  async toggleTheme() { switchTheme(await api.set_theme(state.theme === 'dark' ? 'light' : 'dark')) },
+  toggleTheme: () => cmd.setThemePref(state.theme === 'dark' ? 'light' : 'dark'),
 }

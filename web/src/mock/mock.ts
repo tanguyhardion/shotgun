@@ -32,13 +32,15 @@ export const api: Api = {
       { text: 'Export the report to PDF through Word', state: 'todo' as const },
     ] }
     return { workspace: params.has('nows') ? null : ws, mode: 0, back: 0, flagged: 1, watch: true, todo, procs: params.has('procs') ? procs : [],
-             theme: (params.get('theme') || 'light') as Theme, chat: { url: '', open: false } }
+             theme: (params.get('theme') || 'light') as Theme, themePref: 'system' as const, chatRestore: true, chat: { url: '', open: false } }
   },
   async set_mode() {},
   async set_back() {},
   async set_flagged() {},
   async set_watch() {},
-  async set_theme(t) { return t },
+  async set_theme(t) { return t === 'system' ? 'light' : t },
+  async set_chat_url(url) { return /\./.test(url) ? { url, open: false } : { url: '', open: false, error: "That isn't a web address." } },
+  async set_chat_restore() {},
   async choose_workspace() { return ws },
   async open_workspace() {},
   async read_clipboard() { emit('status', { msg: 'No @@ACTIONS block on the clipboard.', kind: 'idle' }) },

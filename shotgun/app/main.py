@@ -55,7 +55,7 @@ def main():
     window.events.shown += shown
     window.events.closing += closing
     window.events.closed += closed
-    if api._cfg.get("chat_open") and api._cfg.get("chat_url"):
+    if api._cfg.get("chat_restore", True) and api._cfg.get("chat_open") and api._cfg.get("chat_url"):
         window.events.loaded += lambda: api._chat is None and api.open_chat()
     threading.Thread(target=api._watch, daemon=True).start()
     core.warm_environment(api._settings)           # the session message's machine check, ready before it's asked for

@@ -39,20 +39,41 @@ class ChatWindow:
     def _chat_info(self):
         return {"url": self._cfg.get("chat_url", ""), "open": self._chat is not None}
 
+    def _take_chat_url(self, url: str):
+        """Saves the chat's address (adding https:// when it has no scheme) and points an open chat
+        window at it. Returns the error to show, or None."""
+        url = url.strip()
+        if not re.match(r"https?://", url, re.I):
+            url = "https://" + url
+        if not re.match(r"https?://[^/\s]+", url, re.I):
+            return "That isn't a web address."
+        changed = url != self._cfg.get("chat_url")
+        self._cfg["chat_url"] = url
+        self._save_cfg()
+        if self._chat is not None and changed:
+            self._chat.load_url(url)
+        return None
+
+    def set_chat_url(self, url: str):
+        """The Settings dialog changes the chat's address. Answers the chat's state, with an
+        "error" when the address isn't one."""
+        error = self._take_chat_url(url) if (url or "").strip() else "Enter the chat's address."
+        info = self._chat_info()
+        self._emit("chat", info)
+        return {"error": error, **info} if error else info
+
+    def set_chat_restore(self, on: bool):
+        """Whether the chat window opens again at startup when it was open when Shotgun closed."""
+        self._set_cfg("chat_restore", bool(on))
+
     def open_chat(self, url: str = ""):
         """Open the chat site in Shotgun's own window (or bring it forward). Without an address
         saved or given, answers {"need_url": True}."""
         url = (url or "").strip()
         if url:
-            if not re.match(r"https?://", url, re.I):
-                url = "https://" + url
-            if not re.match(r"https?://[^/\s]+", url, re.I):
-                return {"error": "That isn't a web address.", **self._chat_info()}
-            changed = url != self._cfg.get("chat_url")
-            self._cfg["chat_url"] = url
-            self._save_cfg()
-            if self._chat is not None and changed:
-                self._chat.load_url(url)
+            error = self._take_chat_url(url)
+            if error:
+                return {"error": error, **self._chat_info()}
         url = self._cfg.get("chat_url")
         if not url:
             return {"need_url": True, **self._chat_info()}
