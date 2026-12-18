@@ -59,7 +59,7 @@ import http.server; http.server.test(port=8000, bind="127.0.0.1")
 @@DIFF path="." since="chat"
   What changed. In a Git repository: uncommitted changes since the last commit, plus new untracked files. Anywhere else, or with since="chat" or since=<turn number>: the changes made since the start of this chat (or that turn), from Shotgun's undo backups (the last 20 turns). Word, Excel, PowerPoint and PDF files are compared by their text. path (optional) narrows it to a file or folder. Use it to review your work before you summarize it.
 @@ATTACH path="out/page1.png"
-  Lets you see a file. A picture (.png, .jpg, .gif, .webp) goes into this chat with the results, so you can look at a rendered page, slide or chart. Any other file is shown to the user to upload here.
+  Lets you see a file. A picture (.png, .jpg, .gif, .webp) goes into this chat with the results, so you can look at a rendered page, slide or chart. At most 10 pictures per message: ATTACH the rest in later messages. Any other file is shown to the user to upload here.
 
 @@SKILL name="docx" file="SKILL.md"
   Loads a skill guide (expert instructions plus helper scripts for a file type; list below). file is optional (default SKILL.md; some skills have more, e.g. pdf has FORMS.md). The result gives the skill folder's absolute path, so you can run its scripts from PY/PS.

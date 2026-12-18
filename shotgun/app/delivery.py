@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from .clipboard import digest, picture_data
-from .config import BACK, MIME, PICTURE_MAX
+from .config import BACK, MIME, PICTURE_MAX, PICTURES_PER_TURN
 
 
 class Delivery:
@@ -66,6 +66,11 @@ class Delivery:
         ext = path.suffix.lower()
         chat = self._chat is not None and self._via_chat
         if ext in MIME and path.stat().st_size <= PICTURE_MAX and (chat or picture_data(path)):
+            if path in self._pictures:
+                return f"the picture {rel} is already going into the chat with these results"
+            if len(self._pictures) >= PICTURES_PER_TURN:
+                return (f"NOT attached: the chat takes at most {PICTURES_PER_TURN} pictures per message and this "
+                        f"turn already has {PICTURES_PER_TURN}. ATTACH {rel} again in your next message.")
             self._pictures.append(path)
             return (f"the picture {rel} goes into the chat with these results; if you don't see it, the user "
                     "couldn't paste it (they can upload it themselves)")
