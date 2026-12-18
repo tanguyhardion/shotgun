@@ -218,6 +218,14 @@ def _is_cwd(n) -> bool:
     return name == "Path" and (not n.args or (isinstance(n.args[0], ast.Constant) and n.args[0].value == "."))
 
 
+def _pip_install(args: ast.List) -> str:
+    """The packages of a command line like ["python", "-m", "pip", "install", "x"], else ''."""
+    words = [e.value for e in args.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+    if "pip" in words and "install" in words:
+        return " ".join(w for w in words[words.index("install") + 1:] if not w.startswith("-"))[:80] or "?"
+    return ""
+
+
 def _python_call(found: _Found, n: ast.Call, aliases):
     f = n.func
     name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
@@ -236,6 +244,8 @@ def _python_call(found: _Found, n: ast.Call, aliases):
             found.add(n.lineno, f"controls another program through COM: {text or 'named at run time'}")
     elif (name.startswith("read_") or name == "urlopen") and text and re.match(r"(https?|ftp)://", text, re.I):
         found.add(n.lineno, NETWORK)
+    elif isinstance(first, ast.List) and _pip_install(first):
+        found.add(n.lineno, "installs Python packages: " + _pip_install(first))
     elif name == "startfile":
         if text is not None and opens_ok(text):
             found.add(n.lineno, f"{OPENS}: {text[:60]}")
@@ -376,6 +386,11 @@ def _command(found: _Found, line: int, name, args: list, own: set):
     low = re.sub(r"^microsoft\.powershell\.\w+\\", "", name.lower())
     if low in own:
         return
+    lower_args = [a.lower() for a in args]
+    if low in ("pip", "pip3", "pip.exe", "python", "python3", "py", "python.exe") and "install" in lower_args \
+            and (low.startswith("pip") or "pip" in lower_args):
+        names = " ".join(a for a in args[lower_args.index("install") + 1:] if not a.startswith("-"))[:80]
+        return found.add(line, "installs Python packages: " + (names or "?"))
     if low in OPEN_COMMANDS:
         return _opens(found, line, low, args)
     if low in COMMAND_WHY:

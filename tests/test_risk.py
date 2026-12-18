@@ -92,6 +92,10 @@ class PythonRiskTest(RiskCase):
         self.assertEqual(self.risks('x = 1\nimport socket'), ["line 2: imports socket: uses the network"])
         self.assertEqual(core.script_risks(self.root, core.Action("READ", {"path": "a"})), [])
 
+    def test_pip_install_is_named(self):
+        body = 'import subprocess, sys\nsubprocess.run([sys.executable, "-m", "pip", "install", "-q", "python-pptx"])'
+        self.assertIn("installs Python packages: python-pptx", "\n".join(self.risks(body)))
+
     def test_levels_and_policy(self):
         self.assertEqual(self.levels('import os\nos.startfile("deck.pptx")'), ["notice"])
         self.assertEqual(self.levels('import os\nos.startfile("setup.exe")'), ["ask"])
@@ -136,6 +140,11 @@ class PowerShellRiskTest(RiskCase):
             ("Get-Content @p", "from a variable"),
             ("if (", "syntax errors"),
         )
+
+    def test_pip_install_is_named(self):
+        for body in ("python -m pip install python-pptx", "pip install -q python-pptx"):
+            with self.subTest(body=body):
+                self.assertIn("installs Python packages: python-pptx", "\n".join(self.risks(body)))
 
     def test_opening_is_a_notice(self):
         self.assertEqual(self.levels('Start-Process "deck.pptx"'), ["notice"])
