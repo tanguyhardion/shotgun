@@ -27,6 +27,7 @@ Tick items here as they ship.
 - [x] **Plan approval.** `@@PLAN` shows a plan for the user to approve or comment on before anything runs. (Plan mode)
 - [x] **Long-running processes.** `PS`/`PY` with `background=true`, plus `@@OUTPUT id` and `@@STOP id`, for long scripts and servers.
 - [x] **Chat history.** Each chat's turns (blocks, results, files changed) kept per workspace and browsable in the window, so a past chat can be reviewed or picked up again. (/resume)
+- [ ] **Chat names, dates and search.** Name each chat after its first task, the way Claude does (the AI proposes the name, for example in its first block). Show each chat's date in the history, and search chats by name, content and date. The History view has no search today.
 
 ## 3. More capable
 - [x] **`GREP` inside Word, Excel, PowerPoint and PDF files,** reusing READ's text extraction.
@@ -34,7 +35,14 @@ Tick items here as they ship.
 - [x] **Images straight to the chat.** `ATTACH` on a picture pastes it into the chat before the results (Paste/Send), or offers **Copy picture** (Copy).
 - [x] **Show what a script changed.** After `PY`/`PS`, a short diff for the text files it touched, Office and PDF files included (by their text).
 - [x] **Git awareness.** Branch and status in the session message, plus `@@DIFF`, which falls back to Shotgun's backups outside Git.
-- [ ] **More skills.** Today only Anthropic's four document skills (docx, xlsx, pptx, pdf) ship. Browse and add others: Anthropic's own, community ones, and ones useful in a work context. Open questions: where the user picks them from (a list in the window, a folder they drop skills into), how they're fetched where the network is blocked, and how the skills list in the prompt stays short as it grows. Beyond Office files and Python, think about what else helps people work (see the ideas discussed in chat).
+- [ ] **More skills.** Today only Anthropic's four document skills (docx, xlsx, pptx, pdf) ship. Browse and add others: Anthropic's own, community ones, and ones useful in a work context. Open questions: where the user picks them from (a list in the window, a folder they drop skills into), how they're fetched where the network is blocked, and how the skills list in the prompt stays short as it grows. Beyond Office files and Python, think about what else helps people work (see the ideas discussed in chat). Candidates:
+  - **Outlook through COM, read and draft only.** Read mail and the calendar, and draft replies; Shotgun never sends. Maybe shorthands to skim the inbox quickly. Brainstorm the actions or skill shape and the approval rules.
+  - **Meeting minutes.** Turn a transcript or notes into minutes, a task list and follow-up drafts. Maybe read Teams through COM too (to check whether Teams exposes anything useful).
+  - **Data analysis and charts** (pandas, matplotlib, Excel charts), tied to the viewer below.
+  - **Windows search,** read-only, across the machine rather than the workspace only.
+  - PDF: the `pdf` skill already ships; check it covers OCR, forms and pulling tables into Excel, and add what's missing.
+- [ ] **Viewer for images, charts and data (like artifacts).** The web AI can't make artifacts, so Shotgun shows what the AI creates: pictures, charts, tables, maybe diagrams and simple pages. Brainstorm what the AI writes (an image file, an HTML file, a new action) and where it shows (a pane in the window, a separate window).
+- [ ] **Context and cost per chat.** Show how full the chat's context is and what the chat has cost, so Continue in new chat can be suggested in time. The data is on the chat page (context use, credits): find how to read it from the chat window. Cost is the credits at the start of the chat minus at the end, which only holds with no parallel chats.
 
 ## 4. Safety and control (matters more as runs get more automatic)
 - [x] **Risk flags on scripts.** Paths outside the workspace, deletes, network, registry, other programs and anything that can't be checked are flagged in the review, and never run on their own.
