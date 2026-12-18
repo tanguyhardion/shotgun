@@ -33,6 +33,9 @@ export type Theme = 'light' | 'dark'
 export type ThemePref = Theme | 'system'
 /** Settings, Advanced: the Pythons or PowerShells found (a Python by `path`, a PowerShell by the `value` Shotgun runs). */
 export type ScriptTool = { chosen: string; using: string; found: { path?: string; value?: string; version: string }[] }
+/** Settings, Advanced: one limit, its default and the range it may take. */
+export type Limit = { value: number; default: number; min: number; max: number }
+export type Limits = Record<string, Limit>
 /** A past turn in the chat history. actions: [label, status] pairs. */
 export type PastTurn = { turn: number; time: string; summary: string; actions: [string, string][]; changed: string[] }
 export type PastChat = { id: number; current: boolean; title: string; started: string; ended: string; changed: string[]; turns: PastTurn[] }
@@ -55,6 +58,9 @@ export type Api = {
   set_python(path: string): Promise<{ path?: string; version?: string; error?: string }>
   set_powershell(exe: string): Promise<{ value?: string; version?: string; error?: string }>
   pick_program(): Promise<string | null>
+  limits(): Promise<Limits>
+  set_limit(name: string, value: string | number): Promise<Limits | { error: string }>
+  reset_limits(): Promise<Limits>
   choose_workspace(): Promise<Workspace | null>
   open_workspace(): Promise<unknown>
   read_clipboard(): Promise<unknown>

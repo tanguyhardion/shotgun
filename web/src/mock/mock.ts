@@ -1,12 +1,17 @@
 // Fake api for working on the design in a browser: open index.html?mock
 // (add &pending, &pending=ask, &pending=plan, &flags, &results, &pictures, &procs, &nows, &theme=dark). mock_data.json holds real core output.
 import data from './mock_data.json'
-import { receive, type Action, type Api, type Theme } from '@/state/store'
+import { receive, type Action, type Api, type Limits, type Theme } from '@/state/store'
 
 const emit = (event: string, d: unknown) => receive({ event, data: d })
 const now = () => new Date().toTimeString().slice(0, 5)
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const params = new URLSearchParams(location.search)
+const lim = (value: number, min: number, max: number) => ({ value, default: value, min, max })
+let limits: Limits = {
+  max_output_chars: lim(12000, 1000, 100000), max_total_chars: lim(60000, 5000, 400000), memory_chars: lim(8000, 500, 50000),
+  default_timeout: lim(120, 5, 3600), max_timeout: lim(1800, 30, 14400), snapshot_limit_mb: lim(200, 10, 5000), read_limit: lim(400, 50, 5000),
+}
 const ws = { name: 'quarterly-report', path: 'C:\\Users\\me\\Documents\\quarterly-report' }
 const which = params.get('pending')
 const base = (which === 'ask' ? data.ask : which === 'plan' ? data.plan : data.actions) as Action[]
@@ -51,6 +56,16 @@ export const api: Api = {
   },
   async set_python(path) { return path.endsWith('.exe') || !path ? { path, version: '3.12.4' } : { error: "That isn't a Python 3 that runs." } },
   async set_powershell(exe) { return !exe || /pwsh|powershell/.test(exe) ? { value: exe || 'powershell', version: '7.4.6' } : { error: "That isn't a PowerShell that runs." } },
+  async limits() { return limits },
+  async set_limit(name, value) {
+    const l = limits[name]
+    const n = Number(String(value).replace(/[ ,]/g, ''))
+    if (!Number.isInteger(n)) return { error: 'Enter a whole number.' }
+    if (n < l.min || n > l.max) return { error: `Between ${l.min.toLocaleString()} and ${l.max.toLocaleString()}.` }
+    limits = { ...limits, [name]: { ...l, value: n } }
+    return limits
+  },
+  async reset_limits() { limits = Object.fromEntries(Object.entries(limits).map(([k, l]) => [k, { ...l, value: l.default }])); return limits },
   async pick_program() { return 'D:\\tools\\python\\python.exe' },
   async choose_workspace() { return ws },
   async open_workspace() {},

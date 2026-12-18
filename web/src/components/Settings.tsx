@@ -11,7 +11,7 @@ import {
 } from '@/components/liquid-glass/glass-dialog'
 
 import { Icon } from './icons'
-import { cmd, getState, useStore, type ScriptTool, type ThemePref } from '@/state/store'
+import { cmd, getState, useStore, type Limits, type ScriptTool, type ThemePref } from '@/state/store'
 
 const THEMES: { value: ThemePref; label: string }[] = [
   { value: 'light', label: 'Light' },
@@ -138,6 +138,7 @@ function Advanced() {
               onPick={(_, key) => void powershell(key === 'powershell' ? '' : key)} onOther={() => void other(powershell)} />
             {error && <span className="settings-note bad" role="alert">{error}</span>}
             <span className="settings-note">A program is run once to check it before it's saved. New scripts use it straight away.</span>
+            <LimitsList />
           </>
         )
       )}
@@ -169,6 +170,80 @@ function ToolPicker({ title, note, auto, options, custom, onPick, onOther }: {
       {custom && row(custom, true, custom)}
       <button type="button" className="tool-other" onClick={onOther}>Other program…</button>
       <span className="settings-note">{note}</span>
+    </div>
+  )
+}
+
+const LIMIT_ROWS: { name: string; label: string; unit: string; note: string }[] = [
+  { name: 'max_output_chars', label: 'Output per action', unit: 'characters',
+    note: 'A longer output is cut to its start and end; the whole text stays on disk and the AI can READ the rest.' },
+  { name: 'max_total_chars', label: 'Whole results message', unit: 'characters',
+    note: 'What goes back into the chat. Keep it within what your chat site takes in a message.' },
+  { name: 'memory_chars', label: 'Project memory', unit: 'characters',
+    note: "How much of the workspace's SHOTGUN.md goes in the session message." },
+  { name: 'default_timeout', label: 'Script time limit', unit: 'seconds',
+    note: 'For a script that names none. A script over it is stopped.' },
+  { name: 'max_timeout', label: 'Longest time limit', unit: 'seconds',
+    note: 'The most the AI can ask for in one script.' },
+  { name: 'snapshot_limit_mb', label: 'Backup before scripts', unit: 'MB',
+    note: "A script in a workspace bigger than this can't be undone: Shotgun backs up the whole workspace only below it." },
+  { name: 'read_limit', label: 'Lines per READ', unit: 'lines', note: 'When the AI gives no limit.' },
+]
+
+/** One number to edit, saved on Enter or when the box is left. */
+function LimitsList() {
+  const [limits, setLimits] = useState<Limits | null>(null)
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  useEffect(() => { void cmd.limits().then(setLimits) }, [])
+  if (!limits) return null
+  const show = (n: number) => n.toLocaleString('en-US')
+  const commit = async (name: string) => {
+    const draft = drafts[name]
+    if (draft === undefined || draft === show(limits[name].value)) return
+    const res = await cmd.setLimit(name, draft)
+    const error = (res as { error?: unknown }).error
+    if (typeof error === 'string') {
+      setErrors({ ...errors, [name]: error })
+      return
+    }
+    const next = res as Limits
+    setLimits(next)
+    setErrors({ ...errors, [name]: '' })
+    setDrafts({ ...drafts, [name]: show(next[name].value) })
+  }
+  const changed = Object.values(limits).some((l) => l.value !== l.default)
+  return (
+    <div className="limits">
+      <span className="tool-title">Limits</span>
+      {LIMIT_ROWS.map((r) => {
+        const l = limits[r.name]
+        return (
+          <div className="limit-row" key={r.name}>
+            <label>
+              <span className="limit-label">{r.label}</span>
+              <span className="limit-field">
+                <input
+                  type="text" inputMode="numeric" spellCheck={false} aria-invalid={errors[r.name] ? true : undefined}
+                  value={drafts[r.name] ?? show(l.value)}
+                  onChange={(e) => { setDrafts({ ...drafts, [r.name]: e.target.value }); setErrors({ ...errors, [r.name]: '' }) }}
+                  onBlur={() => void commit(r.name)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void commit(r.name) } }}
+                />
+                <span className="limit-unit">{r.unit}</span>
+              </span>
+            </label>
+            {errors[r.name]
+              ? <span className="settings-note bad" role="alert">{errors[r.name]}</span>
+              : <span className="settings-note">{r.note}{l.value !== l.default && ` Default: ${show(l.default)}.`}</span>}
+          </div>
+        )
+      })}
+      {changed && (
+        <button type="button" className="tool-other" onClick={() => void cmd.resetLimits().then((l) => { setLimits(l); setDrafts({}); setErrors({}) })}>
+          Back to the defaults
+        </button>
+      )}
     </div>
   )
 }

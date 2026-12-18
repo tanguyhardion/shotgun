@@ -38,6 +38,18 @@ HISTORY_KEEP = 200                # turns kept for the chat history (history.jso
 HISTORY_DIR = "history"           # .shotgun/history: each turn's block and results
 
 
+# What Settings, Advanced lets the user change, and within what: Settings field -> (lowest, highest).
+LIMITS = {
+    "max_output_chars": (1_000, 100_000),
+    "max_total_chars": (5_000, 400_000),
+    "memory_chars": (500, 50_000),
+    "default_timeout": (5, 3_600),
+    "max_timeout": (30, 14_400),
+    "snapshot_limit_mb": (10, 5_000),
+    "read_limit": (50, 5_000),
+}
+
+
 @dataclass
 class Settings:
     max_output_chars: int = 12000      # per action, before head/tail truncation

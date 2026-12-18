@@ -328,6 +328,30 @@ class ScriptToolsTest(unittest.TestCase):
         self.assertIn("C:\\Python312\\python.exe", seen)
         self.assertIn("C:\\Program Files\\Python311\\python.exe", seen)
 
+    def test_limits_are_checked_saved_and_reset(self):
+        for bad in ("abc", "", "1.5"):
+            self.assertIn("error", self.api.set_limit("read_limit", bad))
+        self.assertIn("error", self.api.set_limit("read_limit", 10))          # under its range
+        self.assertIn("error", self.api.set_limit("nonsense", 100))
+        self.assertEqual(self.api.set_limit("read_limit", "1,000")["read_limit"]["value"], 1000)
+        self.assertEqual(self.api._settings.read_limit, 1000)
+        self.assertEqual(config.load_config()["limits"], {"read_limit": 1000})
+        # the default time limit never goes past the longest one
+        self.assertIn("error", self.api.set_limit("default_timeout", 3000))
+        self.assertIn("error", self.api.set_limit("max_timeout", 60))
+        self.assertEqual(self.api.set_limit("max_timeout", 3600)["max_timeout"]["value"], 3600)
+        self.assertEqual(self.api.set_limit("default_timeout", 3000)["default_timeout"]["value"], 3000)
+        self.api.reset_limits()
+        self.assertEqual(self.api._settings.read_limit, core.Settings.read_limit)
+        self.assertEqual(self.api._cfg["limits"], {})
+
+    def test_saved_limits_are_applied_at_startup_and_bad_ones_ignored(self):
+        self.api._cfg = {"limits": {"max_output_chars": 5000, "read_limit": 1, "memory_chars": "9", "nonsense": 3}}
+        self.api._apply_script_tools()
+        self.assertEqual(self.api._settings.max_output_chars, 5000)
+        self.assertEqual(self.api._settings.read_limit, core.Settings.read_limit)
+        self.assertEqual(self.api._settings.memory_chars, core.Settings.memory_chars)
+
     def test_candidates_are_working_pythons(self):
         found = core.python_candidates()
         self.assertTrue(found)

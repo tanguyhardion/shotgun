@@ -142,6 +142,9 @@ export const cmd = {
   setPython: (path: string) => api.set_python(path),
   setPowershell: (exe: string) => api.set_powershell(exe),
   pickProgram: () => api.pick_program(),
+  limits: () => api.limits(),
+  setLimit: (name: string, value: string) => api.set_limit(name, value),
+  resetLimits: () => api.reset_limits(),
   setChatRestore(chatRestore: boolean) { set({ chatRestore }); void api.set_chat_restore(chatRestore) },
   /** Saves the chat's address; returns what's wrong with it, or null. */
   async setChatUrl(url: string) {

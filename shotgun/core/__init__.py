@@ -17,7 +17,7 @@ used when installed. The modules, from the bottom up:
 Everything callers need is re-exported here: `from shotgun import core; core.parse(text)`.
 """
 from .background import BACKGROUND, Background
-from .constants import (ALL_ACTIONS, BG_MAX, INTERACTIVE, MARKER, MEMORY_FILE, OUT_DIR, OWN_MARKERS,
+from .constants import (ALL_ACTIONS, BG_MAX, INTERACTIVE, LIMITS, MARKER, MEMORY_FILE, OUT_DIR, OWN_MARKERS,
                         PICTURE_EXT, READ_ONLY, ROOT_DIR, SHOTGUN_DIR, TEMPLATE, Settings)
 from .environment import cached_environment, detect_environment, find_office, find_soffice, warm_environment
 from .errors import ActionError, ParseError
@@ -37,7 +37,7 @@ from .todo import format_todo, load_todo, parse_todo, save_todo, todo_open
 from .undo import TurnRecord, prune_snapshots, undo_last
 from .workspace import Workspace
 
-__all__ = ["ALL_ACTIONS", "BACKGROUND", "BG_MAX", "INTERACTIVE", "MARKER", "MEMORY_FILE",
+__all__ = ["ALL_ACTIONS", "BACKGROUND", "BG_MAX", "INTERACTIVE", "LIMITS", "MARKER", "MEMORY_FILE",
            "OUT_DIR", "OWN_MARKERS", "PICTURE_EXT", "READ_ONLY", "ROOT_DIR", "SHOTGUN_DIR",
            "TEMPLATE", "Action", "ActionError", "ActionList", "Background", "build_context",
            "build_handoff", "build_instructions", "build_session_header", "build_session_prompt",
