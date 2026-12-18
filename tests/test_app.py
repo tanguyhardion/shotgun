@@ -275,6 +275,55 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ScriptToolsTest(unittest.TestCase):
+    """Settings, Advanced: the Python and the PowerShell for scripts."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        for patcher in (mock.patch.object(config, "CONFIG", Path(self.tmp.name) / "cfg.json"),
+                        mock.patch.object(core, "warm_environment")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(core.set_python, "")
+        a = self.api = app.Api.__new__(app.Api)
+        a._cfg, a._ws, a._settings = {}, None, core.Settings()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_python_is_tried_before_it_is_kept(self):
+        self.assertIn("error", self.api.set_python(str(Path(self.tmp.name) / "nope.exe")))
+        self.assertNotIn("python", self.api._cfg)
+        res = self.api.set_python(sys.executable)
+        self.assertEqual(res["path"], sys.executable)
+        self.assertEqual(core.python_exe(), sys.executable)
+        self.assertEqual(config.load_config()["python"], sys.executable)
+        self.api.set_python("")
+        self.assertEqual(self.api._cfg["python"], "")
+
+    def test_saved_choices_are_applied_at_startup(self):
+        self.api._cfg = {"python": sys.executable, "powershell": "pwsh"}
+        self.api._apply_script_tools()
+        self.assertEqual(core.python_exe(), sys.executable)
+        self.assertEqual(self.api._settings.powershell, "pwsh")
+
+    def test_powershell_is_tried_before_it_is_kept(self):
+        self.assertIn("error", self.api.set_powershell(str(Path(self.tmp.name) / "nope.exe")))
+        self.assertEqual(self.api._settings.powershell, "powershell")
+        with mock.patch.object(core, "powershell_version", return_value="7.4.6"):
+            res = self.api.set_powershell("pwsh")
+        self.assertEqual(res, {"value": "pwsh", "version": "7.4.6"})
+        self.assertEqual(self.api._settings.powershell, "pwsh")
+        with mock.patch.object(core, "powershell_version", return_value="5.1"):
+            self.api.set_powershell("")
+        self.assertEqual(self.api._settings.powershell, "powershell")
+
+    def test_candidates_are_working_pythons(self):
+        found = core.python_candidates()
+        self.assertTrue(found)
+        self.assertTrue(all(c["version"].startswith("3.") and Path(c["path"]).is_file() for c in found))
+
+
 class RunAnswersTest(unittest.TestCase):
     """Api.run: the page's answers reach the actions; None means the user skipped the question."""
 

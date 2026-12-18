@@ -24,6 +24,8 @@ from .errors import ActionError, ParseError
 from .extract import extract_lines
 from .git import git_section, in_git_repo
 from .messages import parse_error_message, preview, rejection_message, undo_message
+from .process import (powershell_candidates, powershell_version, python_candidates, python_exe, python_version,
+                      set_python)
 from .protocol import Action, ActionList, looks_like_block, needs_user, parse
 from .risk import POLICIES, script_notes, script_report, script_risks, waits
 from .runner import Runner
@@ -42,6 +44,6 @@ __all__ = ["ALL_ACTIONS", "BACKGROUND", "BG_MAX", "INTERACTIVE", "MARKER", "MEMO
            "cached_environment", "chat_todo", "detect_environment", "warm_environment", "extract_lines", "find_office", "find_soffice", "format_todo",
            "git_section", "in_git_repo", "list_skills", "load_todo", "looks_like_block",
            "needs_user", "parse", "parse_error_message", "parse_todo", "ParseError", "preview",
-           "project_memory", "prune_snapshots", "rejection_message", "Runner", "save_todo", "script_notes", "script_report", "script_risks", "waits", "POLICIES", "Settings",
+           "project_memory", "prune_snapshots", "powershell_candidates", "powershell_version", "python_candidates", "python_exe", "python_version", "set_python", "rejection_message", "Runner", "save_todo", "script_notes", "script_report", "script_risks", "waits", "POLICIES", "Settings",
            "skills_summary", "todo_open", "truncate", "truthy", "TurnRecord", "undo_last",
            "undo_message", "Workspace", "workspace_map"]

@@ -64,7 +64,7 @@ The **?** at the top right opens a short in-app guide to all of this.
 
 The window follows the Windows light/dark setting; the sun/moon button at the top right switches it and remembers your choice.
 
-**Settings** (the gear at the top right): the chat site's address (an open chat window goes to the new one at once), whether the chat window opens again at startup, and the theme: Light, Dark, or Windows (the Windows setting, read when Shotgun starts). Approval, Results and Flagged scripts stay at the bottom of the sidebar.
+**Settings** (the gear at the top right): the chat site's address (an open chat window goes to the new one at once), whether the chat window opens again at startup, and the theme: Light, Dark, or Windows (the Windows setting, read when Shotgun starts). Approval, Results and Flagged scripts stay at the bottom of the sidebar. **Advanced** (folded) picks the Python and the PowerShell that run the AI's scripts: Automatic or one of those found on the PC (Windows PowerShell, PowerShell 7), or any program you point at. A program is run once to check it before it's saved, and the session message names the one in use.
 
 To give the AI files, you can:
 - attach them to the chat directly (the AI then edits the workspace copy through actions), or

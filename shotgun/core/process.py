@@ -31,8 +31,8 @@ def _same_env(path: str) -> bool:
 
 
 @functools.lru_cache(maxsize=1)
-def python_exe() -> str:
-    """The Python for the AI's scripts: a global one if there is, else the one Shotgun runs in (the .venv it launched from)."""
+def _auto_python() -> str:
+    """A global Python if there is one, else the one Shotgun runs in (the .venv it launched from)."""
     own = _own_python()
     cands = [shutil.which("python"), shutil.which("python3")]
     base = Path(getattr(sys, "_base_executable", "") or "")
@@ -49,6 +49,84 @@ def python_exe() -> str:
         except (OSError, subprocess.SubprocessError):
             continue
     return own
+
+
+_chosen = ""    # the Python the user picked in Settings; "" = automatic
+
+
+def set_python(path: str):
+    """The Python for the AI's scripts, as the user chose it (Settings); "" goes back to automatic."""
+    global _chosen
+    _chosen = path or ""
+    _auto_python.cache_clear()
+
+
+def python_exe() -> str:
+    """The Python for the AI's scripts: the one the user picked, else a global one if there is,
+    else the one Shotgun runs in."""
+    if _chosen and Path(_chosen).is_file():
+        return _chosen
+    return _auto_python()
+
+
+def _version_of(cmd: list, timeout: int = 15) -> str | None:
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                           creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out = r.stdout.strip()
+    return out if r.returncode == 0 and out else None
+
+
+def python_version(exe: str) -> str | None:
+    """The version of the Python 3 at `exe`, or None when it isn't one that runs."""
+    v = _version_of([exe, "-c", "import platform;print(platform.python_version())"])
+    return v if v and v.startswith("3.") else None
+
+
+def powershell_version(exe: str) -> str | None:
+    """The version of the PowerShell at `exe` ("powershell", "pwsh" or a path), or None when it doesn't run."""
+    return _version_of([exe, "-NoProfile", "-NonInteractive", "-Command", "$PSVersionTable.PSVersion.ToString()"], 20)
+
+
+def python_candidates() -> list[dict]:
+    """The Pythons on this PC that scripts could use: on PATH, listed by the `py` launcher, the base of
+    Shotgun's .venv, and the one Shotgun runs in. Each {"path", "version"}; broken ones and the
+    Microsoft Store stubs are left out."""
+    paths = [shutil.which("python"), shutil.which("python3")]
+    py = shutil.which("py")
+    if py:
+        out = _version_of([py, "-0p"]) or ""
+        paths += [m.group(1) for m in re.finditer(r"(\S[^\r\n]*?python[^\\/\r\n]*\.exe)\s*$", out, re.M | re.I)]
+    if sys.base_prefix != sys.prefix:
+        paths += [str(Path(sys.base_prefix) / "python.exe"), str(Path(sys.base_prefix) / "bin" / "python3")]
+    paths.append(_own_python())
+    found = []
+    for c in paths:
+        if not c or not Path(c).is_file() or "WindowsApps" in c:
+            continue
+        try:    # the same file under two names (python.exe, python3.exe, a launcher's copy) is listed once
+            if any(os.path.samefile(c, f["path"]) for f in found):
+                continue
+        except OSError:
+            pass
+        v = python_version(c)
+        if v:
+            found.append({"path": str(Path(c)), "version": v})
+    return found
+
+
+def powershell_candidates() -> list[dict]:
+    """Windows PowerShell and PowerShell 7 where they're installed: {"value", "path", "version"}, the
+    value being what Shotgun runs ("powershell" or "pwsh")."""
+    found = []
+    for name in ("powershell", "pwsh"):
+        path = shutil.which(name)
+        v = path and powershell_version(path)
+        if v:
+            found.append({"value": name, "path": path, "version": v})
+    return found
 
 
 def _clean_clixml(err: str) -> str:

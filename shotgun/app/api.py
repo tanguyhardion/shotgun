@@ -22,16 +22,18 @@ from .delivery import Delivery
 from .describe import describe
 from .focus import Composer, Focus
 from .history import ChatHistory
+from .tools import ScriptTools
 from .window import system_theme, titlebar
 
 
-class Api(ChatWindow, Delivery, ContextCopies, ChatHistory):
+class Api(ScriptTools, ChatWindow, Delivery, ContextCopies, ChatHistory):
     """Methods JavaScript calls (window.pywebview.api.*). Public attributes are exposed too, so
     everything that isn't a method for the page is private."""
 
     def __init__(self):
         self._cfg = self._load_cfg()
         self._settings = core.Settings()
+        self._apply_script_tools()
         self._ws: core.Workspace | None = None
         self._pending: list[core.Action] | None = None
         self._busy = False
@@ -279,7 +281,7 @@ class Api(ChatWindow, Delivery, ContextCopies, ChatHistory):
             self._pending = actions
         self._block = (digest(text.strip()), 0.0)
         self._block_offered = False
-        items = [describe(self._ws, a, policy=self._policy()) for a in actions]
+        items = [describe(self._ws, a, self._settings.powershell, policy=self._policy()) for a in actions]
         self._emit("pending", {"actions": items, "turn": self._peek_turn()})
         mode = self._cfg.get("mode", MODES[0])
         read_only = all(a.kind in core.READ_ONLY for a in actions)
