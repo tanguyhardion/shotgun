@@ -366,6 +366,13 @@
     .view:not(.view-center) { overflow-y: auto; }
     .split { flex: 1 0 340px; }
   }
+
+  /* -------------------------------------------------------------- tooltip */
+  .tooltip { position: fixed; inset: auto; margin: 0; max-width: 320px; width: max-content; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--ink); font-size: 12px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 8px 24px rgb(0 0 0 / .14), 0 1px 3px rgb(0 0 0 / .08); opacity: 0; transform: translateY(2px); transition: opacity .12s ease, transform .12s ease; }
+  .tooltip[data-side='above'] { transform: translateY(-2px); }
+  .tooltip[data-on='true'] { opacity: 1; transform: none; }
+  :root[data-theme='dark'] .tooltip { box-shadow: 0 8px 24px rgb(0 0 0 / .5); }
+  @media (prefers-reduced-motion: reduce) { .tooltip { transition: none; } }
 }
 
 /* the theme change: a cross-fade (see store.ts) */
