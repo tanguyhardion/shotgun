@@ -368,10 +368,13 @@
   }
 
   /* -------------------------------------------------------------- tooltip */
-  .tooltip { position: fixed; inset: auto; margin: 0; max-width: 320px; width: max-content; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--ink); font-size: 12px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 8px 24px rgb(0 0 0 / .14), 0 1px 3px rgb(0 0 0 / .08); opacity: 0; transform: translateY(2px); transition: opacity .12s ease, transform .12s ease; }
-  .tooltip[data-side='above'] { transform: translateY(-2px); }
-  .tooltip[data-on='true'] { opacity: 1; transform: none; }
-  :root[data-theme='dark'] .tooltip { box-shadow: 0 8px 24px rgb(0 0 0 / .5); }
+  .tooltip { position: fixed; inset: auto; margin: 0; max-width: 320px; width: max-content; padding: 7px 12px; overflow: visible; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--ink); font-size: 12px; line-height: 1.45; pointer-events: none; opacity: 0; transition: opacity .14s ease; }
+  .tooltip[data-on='true'] { opacity: 1; }
+  .tooltip[data-glass-tone='dark'] { color: #fff; }
+  .tooltip[data-glass-tone='light'] { color: var(--ink); }
+  .tooltip-text { display: block; white-space: pre-line; overflow-wrap: anywhere; }
+  /* the glass draws no shadow of its own here: this one stands the pane off the page */
+  .tooltip-shadow { position: absolute; inset: 0; z-index: -2; border-radius: inherit; box-shadow: 0 8px 24px rgb(0 0 0 / .12); pointer-events: none; }
   @media (prefers-reduced-motion: reduce) { .tooltip { transition: none; } }
 }
 

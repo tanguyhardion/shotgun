@@ -1,13 +1,37 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+
+import { GlassLayer, type GlassOptics } from '@/components/liquid-glass/glass-layer'
 
 // One tooltip for the whole page, in place of the browser's own. It watches for the pointer (or
 // keyboard focus) landing on anything with a `title`, moves the text to `data-tip` so the native
-// tooltip never shows, and draws it in the app's style. The element sits in the top layer
+// tooltip never shows, and draws it on a pane of liquid glass (the toasts' glass: the same tint,
+// frost and rim, so it reads as one family). The element sits in the top layer
 // (`popover`), so it also shows above the dialogs. Text with line breaks keeps them.
 
 const DELAY = 450
 const GAP = 8
 const MARGIN = 8
+
+// The glass of every surface that opens over the page, as GlassToast sets it, with a soft shadow.
+const OPTICS: GlassOptics = {
+  bendMode: 'radial',
+  borderColor: '#000000',
+  borderAlpha: 0.08,
+  borderWidth: 0.3,
+  frostMix: 0.89,
+  frostEdge: 1.15,
+  saturation: 1.5,
+  refraction: 1,
+  bendDepth: 0.7,
+  bendCurve: 12,
+  dispersion: 0,
+  magnify: 0,
+  light: 0,
+  cursorLight: false,
+  shadow: 0,
+  dark: { tintColor: '#000000', borderColor: '#ffffff', borderAlpha: 0.79 },
+}
 
 function tipTarget(node: EventTarget | null): HTMLElement | null {
   const el = node instanceof Element ? node.closest<HTMLElement>('[title], [data-tip]') : null
@@ -24,6 +48,7 @@ function tipTarget(node: EventTarget | null): HTMLElement | null {
 
 export function Tooltip() {
   const box = useRef<HTMLDivElement>(null)
+  const [text, setText] = useState('')
 
   useEffect(() => {
     const tip = box.current
@@ -39,7 +64,8 @@ export function Tooltip() {
     }
 
     const place = (el: HTMLElement) => {
-      tip.textContent = el.dataset.tip ?? ''
+      // (Rendered now, so the box is measured with its text in it.)
+      flushSync(() => setText(el.dataset.tip ?? ''))
       tip.style.left = '0px'
       tip.style.top = '0px'
       if (!tip.matches(':popover-open')) tip.showPopover()
@@ -53,6 +79,8 @@ export function Tooltip() {
       tip.style.top = `${top}px`
       tip.dataset.side = below ? 'below' : 'above'
       tip.dataset.on = 'true'
+      // moved by hand: the glass measures again on its next frame
+      tip.dispatchEvent(new Event('glass-measure'))
     }
 
     const show = (el: HTMLElement, wait: number) => {
@@ -99,5 +127,12 @@ export function Tooltip() {
     }
   }, [])
 
-  return <div ref={box} className="tooltip" popover="manual" role="tooltip" data-on="false" />
+  return (
+    <div ref={box} className="tooltip" popover="manual" role="tooltip" data-glass-host="" data-glass-skip="" data-on="false">
+      {/* The glass layer must be the host's first child. */}
+      <GlassLayer material="clear" tint={0.6} blur={10.25} swell={false} pull={false} optics={OPTICS} />
+      <span aria-hidden className="tooltip-shadow" />
+      <span className="tooltip-text">{text}</span>
+    </div>
+  )
 }
