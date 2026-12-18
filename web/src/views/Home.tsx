@@ -71,11 +71,6 @@ export function Idle() {
       </p>
       <div className="stage">
         <Grid />
-        {!chat.open && (
-          <GlassButton size="lg" icon={<Icon name="open" />} iconPosition="start" onClick={() => void cmd.openChat()}>
-            Open chat
-          </GlassButton>
-        )}
         <GlassButton size="lg" icon={<Icon name="clip" />} iconPosition="start" onClick={cmd.readClipboard}>
           Read clipboard
         </GlassButton>
