@@ -165,7 +165,7 @@
       S.starting = false
       submit(el)
     }
-    Promise.resolve(api.session()).then(go, () => go(''))
+    Promise.resolve(api.session(text)).then(go, () => go(''))
     return true
   }
 

@@ -78,8 +78,12 @@ export function Help() {
 
             <h3>Handy</h3>
             <ul>
+              <li><b>This chat</b> (sidebar) is the chat Shotgun counts turns in: its name, when it started and how many turns it has.
+                A chat starts when you click <b>New chat</b> or <b>Copy session</b>, or write the first message of a new chat in the chat
+                window; the Activity list marks where an earlier chat ends. The AI names the chat in its first block; you can rename it in the history.</li>
               <li><b>Continue in new chat:</b> when the chat gets too long, copies a summary (goal, task list, files changed) for a fresh chat.</li>
-              <li><b>Chat history:</b> the past chats in this folder, with each turn's block and results. <b>Resume in new chat</b>
+              <li><b>Chat history:</b> the past chats in this folder, by name and date (Today, Yesterday…), with each turn's block and results.
+                Search finds names, dates (try <code>2026-12</code>), files, actions and what was said. <b>Resume in new chat</b>
                 copies a session message that carries on one of them, with its task list.</li>
               <li><b>Share files…</b> pastes a text extract of files into the chat. You can also just attach them to the chat.</li>
               <li><b>Activity</b> lists everything Shotgun copied this session; click one to see it or copy it again.</li>

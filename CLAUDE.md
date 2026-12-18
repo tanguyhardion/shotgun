@@ -74,7 +74,8 @@ A locked-down work laptop: Microsoft Office is installed, only pip packages can 
 - The skills were written for Linux. `scripts/office/soffice.py` and `xlsx/scripts/recalc.py` fail on Windows (`AF_UNIX`). Their other Python helpers work. The prompt and the SKILL action's output both tell the AI about this; keep them in sync.
 
 ## Runtime files (per workspace, in `.shotgun/`)
-- `state.json`: turn counter, and `chat_start`: the turn before the current chat (set by Copy session and Continue in new chat).
+- `state.json`: turn counter, and `chat_start`: the turn before the current chat (set by New chat, Copy session, Continue in new chat and the chat window's first message).
+- `chats.json`: chat id to `{name, by}`, written atomically and apart from `state.json` (several threads write that one, and a torn write would reset the turn counter). `by` = `message` < `ai` < `user`: a higher one replaces a lower, the first of the same rank stays; the user's empty name removes it; names of chats that left the history are pruned, and `mark_chat_start` drops the name of a chat with no turns. The AI names a chat with `@@ACTIONS title="..."` (`ActionList.title`, applied in `run_turn`); `ChatBridge.session(first)` names it from the user's first message; Continue and Resume carry only a real name over.
 - `history.json`: each turn's chat, action labels, statuses and changed files (last 200), for the hand-off (`build_handoff`) and the History view. A chat is named by its `chat_start`.
 - `history/turnNNNN.json`: that turn's block, results and task list, for the History view and resuming a chat; pruned with `history.json`, removed by undo.
 - `todo.json`: the AI's task list (`@@TODO`), sent to the page as the `todo` event and added to results while items are open.

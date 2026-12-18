@@ -29,8 +29,8 @@ class ChatBridge:
     def offer(self, text: str):
         self._api._from_chat(text)
 
-    def session(self) -> str:
-        return self._api._chat_session()
+    def session(self, first: str = "") -> str:
+        return self._api._chat_session(first)
 
 
 class ChatWindow:
@@ -139,7 +139,7 @@ class ChatWindow:
             return False
         return here == urllib.parse.urlsplit(self._cfg.get("chat_url", "")).hostname
 
-    def _chat_session(self) -> str:
+    def _chat_session(self, first: str = "") -> str:
         """The session message, for the first message of a new chat in the chat window, whatever
         the Results setting: in that window, nothing needs copying. Empty when it doesn't apply
         (no workspace, not the chat site): the page then sends the message as it is."""
@@ -150,7 +150,7 @@ class ChatWindow:
             text = core.build_session_header(self._ws, version, self._settings)
         except Exception:
             return ""
-        self._ws.mark_chat_start()
+        self._new_chat(core.short_name(first), "message")      # named after the user's first message
         self._copy(text, "Session", "prompt", clip=False)
         self._status("New chat: the session message went in front of your first message.", "ok")
         return text

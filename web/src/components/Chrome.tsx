@@ -8,7 +8,7 @@ import {
 } from '@/components/liquid-glass/glass-dropdown-menu'
 
 import { Icon, Mark, type IconName } from './icons'
-import { parseResults, plural } from '@/state/results'
+import { parseResults, plural, when } from '@/state/results'
 import { TodoList } from './Todo'
 import { cmd, useStore } from '@/state/store'
 
@@ -132,14 +132,28 @@ export function Sidebar() {
             </section>
 
             <section className="side-section">
-              <h2 className="side-title">Continue</h2>
-              <nav className="side-nav !mt-0">
+              <h2 className="side-title">This chat</h2>
+              {s.chatNow ? (
+                <div className="chat-now">
+                  <p className="chat-now-name" title={s.chatNow.title}>{s.chatNow.title}</p>
+                  <p className="side-hint !mt-0">
+                    {s.chatNow.turns
+                      ? `${plural(s.chatNow.turns, 'turn')} so far, started ${when(s.chatNow.started)}`
+                      : s.chat.open ? 'No turns yet: write your task in the chat window.' : 'No turns yet: paste the session into a new chat with your agent.'}
+                  </p>
+                </div>
+              ) : <p className="side-hint !mt-0">Choose a workspace to start a chat.</p>}
+              <nav className="side-nav">
+                <button disabled={off} onClick={cmd.newChat}
+                  title={s.chat.open ? 'Opens the chat site\'s start page in the chat window. The next turns count as a new chat' : 'Copies the session: paste it into a new chat with your agent. The next turns count as a new chat'}>
+                  <Icon name="plus" />New chat
+                </button>
+                <button disabled={off || !s.chatNow?.turns} onClick={cmd.handoff} title="When this chat's context is full: a session message for a new chat that carries on the task (goal, task list, files changed, the turns so far)">
+                  <Icon name="next" />Continue in new chat
+                </button>
                 <button disabled={off} onClick={() => void cmd.showHistory()} aria-current={s.view === 'history' || undefined}
                   title="Past chats in this workspace: what each turn did, and picking one up again">
                   <Icon name="book" />Chat history
-                </button>
-                <button disabled={off} onClick={cmd.handoff} title="When this chat's context is full: a session message for a new chat that carries on the task (goal, task list, files changed, the turns so far)">
-                  <Icon name="next" />New chat with hand-off
                 </button>
               </nav>
             </section>
@@ -195,7 +209,7 @@ export function Sidebar() {
               <section className="side-section grow">
                 <h2 className="side-title">Activity</h2>
         <ol className="history">
-          {s.history.map((o, i) => {
+          {s.history.flatMap((o, i) => {
             let icon = KIND_ICON[o.kind] ?? 'copy', tone = 'muted', sub = 'Copied'
             if (o.kind === 'turn') {
               const { blocks } = parseResults(o.text)
@@ -208,8 +222,9 @@ export function Sidebar() {
               sub = 'Error message for the AI'
             } else if (o.kind === 'reject') sub = 'Note for the AI'
             else if (o.kind === 'undo') sub = 'Files restored'
-            return (
-              <li key={s.history.length - i}>
+            const n = s.history.length - i
+            const item = (
+              <li key={n}>
                 <button className={o === s.shown && s.view === 'output' ? 'active' : ''} onClick={() => cmd.showOutput(o)}>
                   <Icon name={icon} className={tone} />
                   <span className="h-title">{o.title}</span>
@@ -218,6 +233,10 @@ export function Sidebar() {
                 </button>
               </li>
             )
+            // a new chat started between this one and the one above it
+            return i > 0 && o.chat !== s.history[i - 1].chat
+              ? [<li key={`chat-${n}`} className="chat-div" aria-hidden>earlier chat</li>, item]
+              : [item]
           })}
         </ol>
               </section>

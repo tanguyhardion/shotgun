@@ -26,7 +26,7 @@ export type Action = {
 export type Answer = { picked: string[]; other: string; skipped?: boolean }
 export type Proc = { id: string; label: string; running: boolean; status: string }
 export type Picture = { name: string; path: string }
-export type Output = { title: string; kind: string; ok: boolean; turn?: number; text: string; time: string; pictures?: Picture[] }
+export type Output = { chat?: number; title: string; kind: string; ok: boolean; turn?: number; text: string; time: string; pictures?: Picture[] }
 export type PickedFile = { path: string; name: string; inside: boolean; exists: boolean }
 export type Theme = 'light' | 'dark'
 /** What the user picks: a theme, or whatever Windows is set to (read at startup). */
@@ -38,15 +38,18 @@ export type Limit = { value: number; default: number; min: number; max: number }
 export type Limits = Record<string, Limit>
 /** A past turn in the chat history. actions: [label, status] pairs. */
 export type PastTurn = { turn: number; time: string; summary: string; actions: [string, string][]; changed: string[] }
-export type PastChat = { id: number; current: boolean; title: string; started: string; ended: string; changed: string[]; turns: PastTurn[] }
+/** named: who gave the chat its name; empty when its title is made up from its task list or first action. */
+export type PastChat = { id: number; current: boolean; title: string; named: '' | 'user' | 'ai' | 'message'; started: string; ended: string; changed: string[]; turns: PastTurn[] }
 export type TurnDetail = { block: string; results: string }
 export type TodoItem = { text: string; state: 'todo' | 'doing' | 'done' }
 export type Todo = { goal: string; items: TodoItem[] }
 /** The chat window: the chat site's address, and whether the window is open. */
 export type Chat = { url: string; open: boolean }
+/** The chat now going on, for the sidebar. */
+export type ChatNow = { id: number; title: string; named: string; started: string; turns: number }
 
 export type Api = {
-  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; flagged?: number; watch: boolean; theme: Theme; themePref?: ThemePref; chatRestore?: boolean; todo?: Todo; procs?: Proc[]; chat?: Chat }>
+  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; flagged?: number; watch: boolean; theme: Theme; themePref?: ThemePref; chatRestore?: boolean; todo?: Todo; procs?: Proc[]; chat?: Chat; chatNow?: ChatNow | null }>
   set_mode(mode: number): Promise<unknown>
   set_back(back: number): Promise<unknown>
   set_flagged(flagged: number): Promise<unknown>
@@ -74,6 +77,10 @@ export type Api = {
   copy_session(): Promise<unknown>
   copy_handoff(): Promise<unknown>
   chat_history(): Promise<PastChat[]>
+  current_chat(): Promise<ChatNow | null>
+  new_chat(): Promise<unknown>
+  rename_chat(chat: number, name: string): Promise<PastChat[]>
+  search_history(query: string): Promise<number[]>
   history_turn(turn: number): Promise<TurnDetail | null>
   resume_chat(chat: number): Promise<unknown>
   copy_map(): Promise<unknown>
@@ -128,6 +135,8 @@ export type State = {
   /** Background processes the AI started (PS/PY background=true). */
   procs: Proc[]
   chat: Chat
+  /** The chat now going on; null without a workspace. */
+  chatNow: ChatNow | null
   status: { msg: string; kind: string }
   modal: ModalRequest | null
   /** The help dialog (the ? in the top bar). */

@@ -134,7 +134,7 @@ class Api(ScriptTools, ChatWindow, Delivery, ContextCopies, ChatHistory):
                 "watch": self._cfg.get("watch", True), "theme": self._theme(),
                 "themePref": self._cfg.get("theme", "system"),
                 "chatRestore": self._cfg.get("chat_restore", True), "todo": self._todo(), "procs": self._proc_list(),
-                "chat": self._chat_info()}
+                "chat": self._chat_info(), "chatNow": self.current_chat()}
 
     def _todo(self):
         return core.load_todo(self._ws) if self._ws else {"goal": "", "items": []}
@@ -204,6 +204,7 @@ class Api(ScriptTools, ChatWindow, Delivery, ContextCopies, ChatHistory):
             return None
         self._save_cfg()
         self._emit("todo", self._todo())
+        self._emit("chatinfo", self.current_chat())
         self._send_procs(force=True)
         self._status("Workspace set. Next: " + ("start a new chat in the chat window and write your task."
                                                 if self._chat is not None else
@@ -349,6 +350,7 @@ class Api(ScriptTools, ChatWindow, Delivery, ContextCopies, ChatHistory):
             with self._lock:
                 self._busy = False
             self._emit("todo", self._todo())
+            self._emit("chatinfo", self.current_chat())
             self._send_procs()
             self._copy(text, f"Turn {turn}", "turn", ok=ok, turn=turn,
                        pictures=[{"name": p.name, "path": str(p)} for p in self._pictures])
@@ -389,6 +391,7 @@ class Api(ScriptTools, ChatWindow, Delivery, ContextCopies, ChatHistory):
             return False
         turn, restored, removed = res
         self._copy(core.undo_message(turn, restored, removed), f"Undid turn {turn}", "undo")
+        self._emit("chatinfo", self.current_chat())
         self._status(f"Undid turn {turn}. A note for the AI is on the clipboard (paste it so it knows).", "ok")
         return True
 

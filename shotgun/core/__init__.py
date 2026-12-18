@@ -35,7 +35,7 @@ from .skills import list_skills, skills_summary
 from .text import truncate, truthy
 from .todo import format_todo, load_todo, parse_todo, save_todo, todo_open
 from .undo import TurnRecord, prune_snapshots, undo_last
-from .workspace import Workspace
+from .workspace import Workspace, short_name
 
 __all__ = ["ALL_ACTIONS", "BACKGROUND", "BG_MAX", "INTERACTIVE", "LIMITS", "MARKER", "MEMORY_FILE",
            "OUT_DIR", "OWN_MARKERS", "PICTURE_EXT", "READ_ONLY", "ROOT_DIR", "SHOTGUN_DIR",
@@ -46,4 +46,4 @@ __all__ = ["ALL_ACTIONS", "BACKGROUND", "BG_MAX", "INTERACTIVE", "LIMITS", "MARK
            "needs_user", "parse", "parse_error_message", "parse_todo", "ParseError", "preview",
            "project_memory", "prune_snapshots", "powershell_candidates", "powershell_version", "python_candidates", "python_exe", "python_version", "set_python", "rejection_message", "Runner", "save_todo", "script_notes", "script_report", "script_risks", "waits", "POLICIES", "Settings",
            "skills_summary", "todo_open", "truncate", "truthy", "TurnRecord", "undo_last",
-           "undo_message", "Workspace", "workspace_map"]
+           "undo_message", "Workspace", "short_name", "workspace_map"]

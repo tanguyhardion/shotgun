@@ -3,13 +3,13 @@ import { useSyncExternalStore } from 'react'
 
 import { toast } from '@/components/liquid-glass/glass-toast'
 
-import type { Action, Answer, Api, Chat, ModalRequest, Output, PickedFile, TurnDetail, Picture, Proc, State, Theme, ThemePref, Todo, TodoItem, Workspace } from './types'
+import type { Action, Answer, Api, Chat, ChatNow, ModalRequest, Output, PickedFile, TurnDetail, Picture, Proc, State, Theme, ThemePref, Todo, TodoItem, Workspace } from './types'
 
 export type * from './types'
 
 let state: State = {
   ready: false, ws: null, view: 'idle', pending: null, block: 0, sel: 0, running: false, at: null,
-  history: [], chats: null, shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], chat: { url: '', open: false }, watch: true, mode: 0, back: 0, flagged: 1, theme: 'light', themePref: 'system', chatRestore: true,   // as the page's CSS starts, until boot() applies the saved theme
+  history: [], chats: null, shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], chat: { url: '', open: false }, chatNow: null, watch: true, mode: 0, back: 0, flagged: 1, theme: 'light', themePref: 'system', chatRestore: true,   // as the page's CSS starts, until boot() applies the saved theme
   status: { msg: 'Starting…', kind: 'idle' }, modal: null, help: false, settings: false,
 }
 const listeners = new Set<() => void>()
@@ -52,7 +52,7 @@ export async function boot(bridge: Api) {
   const st = await api.init()
   applyTheme(st.theme)
   home({
-    ready: true, themePref: st.themePref ?? 'system', chatRestore: st.chatRestore ?? true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, flagged: st.flagged ?? 1, watch: st.watch, todo: st.todo ?? state.todo, procs: st.procs ?? [], chat: st.chat ?? state.chat,
+    ready: true, themePref: st.themePref ?? 'system', chatRestore: st.chatRestore ?? true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, flagged: st.flagged ?? 1, watch: st.watch, todo: st.todo ?? state.todo, procs: st.procs ?? [], chat: st.chat ?? state.chat, chatNow: st.chatNow ?? null,
     status: {
       msg: !st.workspace ? 'Choose a workspace folder to start.'
          : st.chat?.open ? 'Ready. Start a new chat in the chat window and write your task.'
@@ -68,6 +68,7 @@ const handlers: Record<string, (d: never) => void> = {
   todo: (d: Todo) => set({ todo: d }),
   procs: (d: Proc[]) => set({ procs: d }),
   chat: (d: Chat) => set({ chat: d }),
+  chatinfo: (d: ChatNow | null) => set({ chatNow: d }),
   need_workspace: () => { if (!state.ws) set({ view: 'setup' }) },
   // a question or a plan is what the user has to deal with first: show it
   pending: (d: { actions: Action[]; turn?: number }) =>
@@ -88,7 +89,7 @@ const handlers: Record<string, (d: never) => void> = {
     const done = o.kind === 'turn' || o.kind === 'reject'
     set({
       ...(done ? { pending: null, running: false, at: null } : {}),
-      history: [o, ...state.history].slice(0, 60),
+      history: [{ ...o, chat: state.chatNow?.id }, ...state.history].slice(0, 60),
       shown: o,
       view: 'output',
     })
@@ -273,6 +274,13 @@ export const cmd = {
     set({ chats: await api.chat_history() })
   },
   historyTurn: (turn: number): Promise<TurnDetail | null> => api.history_turn(turn),
+  /** A new chat on purpose: in the chat window the chat site's start page, otherwise the session copied. */
+  newChat: () => void api.new_chat(),
+  /** Names a chat (empty: back to the made-up title); the list updates in place. */
+  async rename(chat: number, name: string) {
+    set({ chats: await api.rename_chat(chat, name) })
+  },
+  searchHistory: (query: string): Promise<number[]> => api.search_history(query),
   resume: (chat: number) => void api.resume_chat(chat).then(async () => set({ chats: await api.chat_history() })),
   showOutput: (o: Output) => set({ shown: o, view: 'output' }),
   closeOutput: () => home(),

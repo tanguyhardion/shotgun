@@ -244,6 +244,42 @@ class ChatWindowTest(unittest.TestCase):
         self.api._clip.set.assert_not_called()                     # straight into the chat, not the clipboard
         self.assertEqual(self.api._ws._state().get("chat_start"), self.api._ws._state().get("turn", 0))
 
+    def test_first_message_names_the_chat_and_rename_search(self):
+        root = Path(self.tmp.name) / "ws"
+        root.mkdir()
+        self.api._ws, self.api._settings = core.Workspace(root), core.Settings()
+        self.api._status = self.api._emit = mock.MagicMock()
+        self.api.open_chat("https://chat.example.com")
+        self.api._chat.url = "https://chat.example.com/c/new"
+        with mock.patch("shotgun.core.session.cached_environment", return_value="Windows"):
+            chat.ChatBridge(self.api).session("Summarize the Q3 sales\nand email it")
+        self.assertEqual(self.api.current_chat()["title"], "Summarize the Q3 sales")
+        self.assertEqual(self.api.current_chat()["turns"], 0)
+        core.Runner(self.api._ws).run_turn(core.parse('@@ACTIONS title="Q3 summary"\n@@LIST path="."\n@@DONE'),
+                                           self.api._ws.next_turn())
+        self.assertEqual(self.api.current_chat()["title"], "Q3 summary")
+        cid = self.api.current_chat()["id"]
+        chats = self.api.rename_chat(cid, "My name")
+        self.assertEqual(chats[0]["title"], "My name")
+        self.assertEqual(chats[0]["named"], "user")
+        self.assertEqual(self.api.search_history("list"), [1])
+        self.assertEqual(self.api.search_history("results"), [])    # Shotgun's own header isn't searched
+        self.assertEqual(self.api.search_history("task"), [])       # nor its closing line
+
+    def test_continuing_carries_a_real_name_only(self):
+        root = Path(self.tmp.name) / "ws"
+        root.mkdir()
+        ws = self.api._ws = core.Workspace(root)
+        self.api._settings = core.Settings()
+        self.api._status = self.api._emit = self.api._copy = lambda *a, **k: None
+        with mock.patch("shotgun.core.session.cached_environment", return_value="Windows"):
+            core.Runner(ws).run_turn(core.parse('@@ACTIONS\n@@WRITE path="a.txt"\nx\n@@END\n@@DONE'), ws.next_turn())
+            self.api.copy_handoff()                                  # no real name: "WRITE  a.txt" isn't carried
+            self.assertEqual(ws.current_chat()["title"], "New chat")
+            core.Runner(ws).run_turn(core.parse('@@ACTIONS title="Real name"\n@@WRITE path="b.txt"\nx\n@@END\n@@DONE'), ws.next_turn())
+            self.api.copy_handoff()
+            self.assertEqual(ws.current_chat()["title"], "Real name")
+
     def test_resume_chat_brings_back_its_task_list(self):
         root = Path(self.tmp.name) / "ws"
         root.mkdir()
@@ -254,7 +290,7 @@ class ChatWindowTest(unittest.TestCase):
         runner.run_turn(core.parse('@@ACTIONS\n@@TODO goal="Old task"\n[ ] a step\n@@END\n@@DONE'), ws.next_turn())
         ws.mark_chat_start()
         core.save_todo(ws, {})
-        chat_id = self.api.chat_history()[0]["id"]
+        chat_id = next(c["id"] for c in self.api.chat_history() if c["turns"])
         self.assertIn("Old task", self.api.history_turn(1)["results"])
         with mock.patch("shotgun.core.session.cached_environment", return_value="Windows"):
             self.assertTrue(self.api.resume_chat(chat_id))

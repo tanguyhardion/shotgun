@@ -448,6 +448,81 @@ class TodoAndHandoffTests(Base):
         self.assertIsNone(self.ws.turn_detail(3))
 
 
+class ChatNameTests(Base):
+    def test_title_attribute_names_the_chat(self):
+        acts = core.parse('@@ACTIONS title="  Fix the  revenue   formula " keep_going=true\n@@LIST path="."\n@@DONE')
+        self.assertEqual(acts.title, "Fix the revenue formula")
+        self.assertEqual(core.parse("@@ACTIONS\n@@LIST path=\".\"\n@@DONE").title, "")
+
+    def run_titled(self, title):
+        self.turn = self.ws.next_turn()
+        acts = core.parse(f'@@ACTIONS title="{title}"\n@@WRITE path="w{self.turn}.txt"\nx\n@@END\n@@DONE')
+        self.runner.run_turn(acts, self.turn)
+
+    def test_names_and_who_wins(self):
+        ws = self.ws
+        self.assertEqual(ws.name_chat(0, "First message of the user, which goes on and on and on for far too long", "message"), True)
+        name, by = ws.chat_name(0)
+        self.assertLessEqual(len(name), core.workspace.NAME_MAX)
+        self.assertTrue(name.endswith("\u2026") and by == "message")
+        self.assertFalse(ws.name_chat(0, "Other message", "message"))     # first wins
+        self.run_titled("The AI's name")                                  # the AI beats the first message
+        self.assertEqual(ws.chat_name(0), ("The AI's name", "ai"))
+        self.run_titled("Second try")
+        self.assertEqual(ws.chat_name(0)[0], "The AI's name")             # first AI name stays
+        ws.name_chat(0, "Mine", "user")
+        self.assertEqual(ws.chat_name(0), ("Mine", "user"))
+        self.run_titled("Again")
+        self.assertEqual(ws.chat_name(0)[0], "Mine")                      # the user's name stays
+        self.assertEqual(ws.chats()[0]["title"], "Mine")
+        ws.name_chat(0, "  ", "user")                                     # empty: takes it away
+        self.assertEqual(ws.chat_name(0), ("", ""))
+        self.assertEqual(ws.chats()[0]["title"], "WRITE  w1.txt")         # falls back to the first action
+
+    def test_a_restarted_empty_chat_loses_its_name_and_old_names_are_pruned(self):
+        ws = self.ws
+        c = ws.mark_chat_start()
+        ws.name_chat(c, "Draft", "message")
+        self.assertEqual(ws.current_chat()["title"], "Draft")
+        self.assertEqual([x["title"] for x in ws.chats()], ["Draft"])      # listed before its first turn
+        self.assertEqual(ws.mark_chat_start(), c)                          # copied the session again: same chat
+        self.assertEqual(ws.current_chat()["title"], "New chat")
+        self.run_titled("Kept")
+        ws.mark_chat_start()
+        self.assertEqual(ws.chat_name(0), ("Kept", "ai"))
+        core.undo_last(self.ws)                                            # its only turn leaves
+        self.assertEqual(ws.chat_name(0), ("", ""))
+
+    def test_search_turns_and_dates(self):
+        (self.dir / "a.txt").write_text("quarterly revenue\n", "utf-8")
+        self.run_block('@@READ path="a.txt"')
+        self.run_block('@@LIST path="."')
+        self.assertEqual(self.ws.search_turns("REVENUE"), [1])
+        self.assertEqual(self.ws.search_turns("a.txt"), [1, 2])             # the block or the results
+        self.assertEqual(self.ws.search_turns("nothing like this"), [])
+        self.assertEqual(self.ws.search_turns(""), [])
+        t = self.ws.chats()[0]["turns"][0]["time"]
+        self.assertRegex(t, r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
+
+    def test_blocks_with_a_title_are_still_blocks(self):
+        self.assertTrue(core.looks_like_block('````text\n@@ACTIONS title="Fix the revenue formula" keep_going=true\n@@LIST path="."\n@@DONE\n````'))
+
+    def test_search_leaves_out_shotguns_own_words(self):
+        self.run_block('@@LIST path="."')
+        for own in ("results", "task", "continue", "actions", "done"):
+            self.assertEqual(self.ws.search_turns(own), [], own)
+        self.assertEqual(self.ws.search_turns("list"), [1])
+
+    def test_names_live_in_their_own_file(self):
+        self.ws.name_chat(0, "Mine", "user")
+        self.assertNotIn("names", self.ws._state())
+        self.assertEqual(json.loads((self.dir / ".shotgun" / "chats.json").read_text("utf-8"))["0"]["name"], "Mine")
+
+    def test_short_name(self):
+        self.assertEqual(core.short_name("\n\n  Hello   world \nsecond line"), "Hello world")
+        self.assertEqual(core.short_name(""), "")
+
+
 class AskAndPlanTests(Base):
     ASK = ['@@ASK question="Which template?"', "- report_2025.docx", "2. report_2024.docx", "@@END"]
 

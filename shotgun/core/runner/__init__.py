@@ -82,6 +82,8 @@ class Runner(FileActions, ChangeActions, DiffActions, ScriptActions, Conversatio
         # the goal names the chat in the history, unless it's a finished list an earlier chat left behind
         goal = todo["goal"] if todo_open(todo) or any(a.kind == "TODO" for a in actions) else ""
         try:
+            if getattr(actions, "title", ""):
+                self.ws.name_chat(self.ws.chat_id(), actions.title, "ai")
             self.ws.add_history({"turn": turn, "chat": self.ws.chat_id(), "time": time.strftime("%Y-%m-%d %H:%M"),
                                  "summary": summary, "goal": goal, "actions": done, "changed": changed[:200]},
                                 {"block": getattr(actions, "source", ""), "results": text, "todo": todo})

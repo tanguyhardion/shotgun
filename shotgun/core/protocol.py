@@ -60,6 +60,7 @@ class Action:
 class ActionList(list):
     """A parsed block: its actions, plus the options on its @@ACTIONS line."""
     keep_going = False
+    title = ""           # @@ACTIONS title="...": the AI's name for the chat
     source = ""          # the block as the AI wrote it, @@ACTIONS to @@DONE, for the chat history
 
 
@@ -135,6 +136,7 @@ def parse(text: str):
     actions, i = ActionList(), start + 1
     opts = parse_attrs(ACTIONS_RE.match(lines[start].strip()).group(1) or "")
     actions.keep_going = truthy(opts.get("keep_going", "false"))
+    actions.title = " ".join(opts.get("title", "").split())
     while True:
         if i >= len(lines):
             raise ParseError("found @@ACTIONS but no @@DONE: the block looks cut off")

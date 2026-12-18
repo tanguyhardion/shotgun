@@ -28,7 +28,7 @@ class ContextCopies:
         self._status("Building the session message…", "busy")
         _, version = core.build_instructions(TEMPLATE)
         self._copy(core.build_session_header(self._ws, version, self._settings), "Session", "prompt")
-        self._ws.mark_chat_start()
+        self._new_chat()
         core.warm_environment(self._settings, refresh=True)     # so a library installed since shows up next time
         self._status("Session copied. Start a new chat with your agent, paste it, then add your task.", "ok")
         return version
@@ -39,10 +39,27 @@ class ContextCopies:
             return
         self._status("Building the hand-off…", "busy")
         _, version = core.build_instructions(TEMPLATE)
+        now = self._ws.current_chat()
         self._copy(core.build_handoff(self._ws, version, self._settings), "Continue in new chat", "handoff")
-        self._ws.mark_chat_start()
+        self._new_chat(now["title"], now["named"])      # carries a real name, not a made-up title
         self._status("Hand-off copied. Start a new chat with your agent and paste it: it carries on from here.", "ok")
         return version
+
+    def new_chat(self):
+        """The user starts a new chat on purpose. With the chat window open, it goes to the chat site's
+        start page (Shotgun puts the session in front of the first message); otherwise the session is
+        copied, to paste into a new chat."""
+        if not self._need_ws():
+            return
+        if self._chat is not None and self._cfg.get("chat_url"):
+            try:
+                self._chat.load_url(self._cfg["chat_url"])
+                self._new_chat()
+                self._status("New chat: write your task in the chat window.", "ready")
+                return
+            except Exception:
+                pass
+        return self.copy_session()
 
     def copy_map(self):
         if self._need_ws():

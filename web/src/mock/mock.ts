@@ -26,6 +26,19 @@ const pictures = params.has('pictures') ? [{ name: 'page1.png', path: 'C:\\Users
 const turn = () => ({ title: 'Turn 8', kind: 'turn', ok: true, turn: 8, text: data.result, time: now(), pictures })
 const note = (title: string, kind: string, text: string) => emit('output', { title, kind, ok: true, text, time: now() })
 
+const pastTurn = (n: number, time: string, actions: [string, string][], changed: string[] = []) =>
+  ({ turn: n, time, summary: `${actions.length}/${actions.length} actions ran, all ok`, actions, changed })
+const day = (back: number, hm: string) => { const d = new Date(Date.now() - back * 86400000); return `${d.toLocaleDateString('sv-SE')} ${hm}` }
+let chats = [
+  { id: 6, current: true, title: 'Write the Q3 summary and export it to PDF', named: 'ai' as const, started: day(0, '09:12'), ended: day(0, '09:40'), changed: ['summary.md'],
+    turns: [pastTurn(7, day(0, '09:12'), [['READ  notes.md', 'ok'], ['LIST  .', 'ok']]), pastTurn(8, day(0, '09:40'), [['WRITE  summary.md', 'ok']], ['summary.md'])] },
+  { id: 3, current: false, title: 'Clean up the exports folder', named: 'message' as const, started: day(1, '14:20'), ended: day(1, '14:35'), changed: ['exports/old.csv'],
+    turns: [pastTurn(4, day(1, '14:20'), [['DELETE  exports/old.csv', 'ok']], ['exports/old.csv'])] },
+  { id: 0, current: false, title: 'Fix the revenue formula', named: '' as const, started: day(9, '16:02'), ended: day(9, '16:30'), changed: ['build.py', 'sales.xlsx'],
+    turns: [pastTurn(5, day(9, '16:02'), [['EDIT  build.py', 'FAILED'], ['PY  import openpyxl', 'SKIPPED']]), pastTurn(6, day(9, '16:30'), [['PY  import openpyxl', 'ok']], ['build.py', 'sales.xlsx'])] },
+] as import('@/state/types').PastChat[]
+const chatNow = () => { const c = chats[0]; return { id: c.id, title: c.title, named: c.named, started: c.started, turns: c.turns.length } }
+
 export const api: Api = {
   async init() {
     if (params.has('pending')) setTimeout(() => api.load_text('x'), 50)
@@ -37,7 +50,7 @@ export const api: Api = {
       { text: 'Export the report to PDF through Word', state: 'todo' as const },
     ] }
     return { workspace: params.has('nows') ? null : ws, mode: 0, back: 0, flagged: 1, watch: true, todo, procs: params.has('procs') ? procs : [],
-             theme: (params.get('theme') || localStorage.getItem('mock-theme') || 'light') as Theme, themePref: 'system' as const, chatRestore: true, chat: { url: '', open: false } }
+             theme: (params.get('theme') || localStorage.getItem('mock-theme') || 'light') as Theme, themePref: 'system' as const, chatRestore: true, chat: { url: '', open: false }, chatNow: chatNow() }
   },
   async set_mode() {},
   async set_back() {},
@@ -92,16 +105,15 @@ export const api: Api = {
   async copy_instructions() { note('Agent instructions v1a2b3c', 'instructions', '### SHOTGUN INSTRUCTIONS (v1a2b3c)') },
   async copy_session() { note('Session', 'prompt', '### SHOTGUN SESSION') },
   async copy_handoff() { note('Continue in new chat', 'handoff', '### SHOTGUN SESSION') },
-  async chat_history() {
-    const turn = (n: number, time: string, actions: [string, string][], changed: string[] = []) =>
-      ({ turn: n, time, summary: `${actions.length}/${actions.length} actions ran, all ok`, actions, changed })
-    return [
-      { id: 6, current: true, title: 'Write the Q3 summary and export it to PDF', started: '2026-12-16 09:12', ended: '2026-12-16 09:40', changed: ['summary.md'],
-        turns: [turn(7, '2026-12-16 09:12', [['READ  notes.md', 'ok'], ['LIST  .', 'ok']]), turn(8, '2026-12-16 09:40', [['WRITE  summary.md', 'ok']], ['summary.md'])] },
-      { id: 0, current: false, title: 'Fix the revenue formula', started: '2026-12-14 16:02', ended: '2026-12-14 16:30', changed: ['build.py', 'sales.xlsx'],
-        turns: [turn(5, '2026-12-14 16:02', [['EDIT  build.py', 'FAILED'], ['PY  import openpyxl', 'SKIPPED']]), turn(6, '2026-12-14 16:30', [['PY  import openpyxl', 'ok']], ['build.py', 'sales.xlsx'])] },
-    ]
+  async chat_history() { return chats },
+  async current_chat() { return chatNow() },
+  async new_chat() { note('Session', 'prompt', '### SHOTGUN SESSION') },
+  async rename_chat(id, name) {
+    chats = chats.map((c) => c.id !== id ? c : { ...c, title: name.trim() || 'Made-up title', named: name.trim() ? 'user' as const : '' as const })
+    emit('chatinfo', chatNow())
+    return chats
   },
+  async search_history(q) { return q.toLowerCase().includes('revenue') ? [5, 6] : [] },
   async history_turn(n) { return n === 5 ? null : { block: '@@ACTIONS\n@@READ path="notes.md"\n@@DONE', results: data.result } },
   async resume_chat() { note('Resume chat', 'handoff', '### SHOTGUN SESSION') },
   async copy_map() { note('Workspace map', 'context', '### SHOTGUN CONTEXT: workspace map') },
