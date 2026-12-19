@@ -481,3 +481,57 @@ class WorkspacePrefsTest(unittest.TestCase):
         a.set_mode(0)
         a._ws = self.dirs[0]
         self.assertEqual(a._prefs()["mode"], 2)     # its own is kept
+
+
+class DataToolsTest(unittest.TestCase):
+    """Settings, Data: the space the records take, and clearing them."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ws = core.Workspace(Path(self._tmp.name))
+        m = self.ws.meta
+        (m / "snapshots" / "turn0001").mkdir(parents=True)
+        (m / "snapshots" / "turn0001" / "a.bak").write_bytes(b"x" * 100)
+        (m / "out").mkdir(exist_ok=True)
+        (m / "out" / "turn0001_all.txt").write_bytes(b"y" * 50)
+        (m / "history.json").write_text("[]", "utf-8")
+        (m / "state.json").write_text('{"turn": 3}', "utf-8")
+        a = self.api = app.Api.__new__(app.Api)
+        a._ws = self.ws
+        a._busy = False
+        a._pending = None
+        a._emit = mock.Mock()
+
+    def test_usage_counts_each_kind(self):
+        u = self.api.data_usage()
+        self.assertEqual(u["snapshots"], 100)
+        self.assertEqual(u["out"], 50)
+        self.assertEqual(u["trash"], 0)
+
+    def test_clear_one_kind_leaves_the_rest(self):
+        res = self.api.clear_data("snapshots")
+        self.assertEqual(res["snapshots"], 0)
+        self.assertEqual(res["out"], 50)
+        self.assertTrue((self.ws.meta / "state.json").exists())     # the turn counter stays
+
+    def test_clearing_history_refreshes_the_page(self):
+        self.api.clear_data("history")
+        self.assertFalse((self.ws.meta / "history.json").exists())
+        self.api._emit.assert_called()
+
+    def test_refused_while_a_turn_runs_or_for_an_unknown_kind(self):
+        self.api._busy = True
+        self.assertIn("error", self.api.clear_data("out"))
+        self.api._busy = False
+        self.assertIn("error", self.api.clear_data("state"))
+        self.assertEqual(self.api.data_usage()["out"], 50)
+
+    def test_output_of_a_running_process_is_kept(self):
+        log = self.ws.meta / "out" / "bg_srv.log"
+        log.write_bytes(b"z")
+        live = mock.Mock(); live.poll.return_value = None
+        with mock.patch.object(core.BACKGROUND, "entries", return_value=[{"log": log, "proc": live}]):
+            self.api.clear_data("out")
+        self.assertTrue(log.exists())
+        self.assertFalse((self.ws.meta / "out" / "turn0001_all.txt").exists())

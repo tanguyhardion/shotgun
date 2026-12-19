@@ -7,6 +7,7 @@ used when installed. The modules, from the bottom up:
     constants, errors, text     names and limits, the two exceptions, text-file and output helpers
     protocol, todo              the @@ACTIONS format and the task list
     workspace, undo             the path guard and scans; backups and undo per turn
+    data                        the space .shotgun/ takes, and clearing it
     extract                     text extracts of Office and PDF files
     process, background, git    running scripts, background processes, git
     runner/                     Runner: one mixin per family of actions, and run_turn
@@ -17,6 +18,7 @@ used when installed. The modules, from the bottom up:
 Everything callers need is re-exported here: `from shotgun import core; core.parse(text)`.
 """
 from .background import BACKGROUND, Background
+from .data import DATA_KINDS, clear_data, data_usage
 from .constants import (ALL_ACTIONS, BG_MAX, INTERACTIVE, LIMITS, MARKER, MEMORY_FILE, OUT_DIR, OWN_MARKERS,
                         PICTURE_EXT, READ_ONLY, ROOT_DIR, SHOTGUN_DIR, TEMPLATE, Settings)
 from .environment import cached_environment, detect_environment, find_office, find_soffice, warm_environment
@@ -37,7 +39,7 @@ from .todo import format_todo, load_todo, parse_todo, save_todo, todo_open
 from .undo import TurnRecord, prune_snapshots, undo_last
 from .workspace import Workspace, short_name
 
-__all__ = ["ALL_ACTIONS", "BACKGROUND", "BG_MAX", "INTERACTIVE", "LIMITS", "MARKER", "MEMORY_FILE",
+__all__ = ["DATA_KINDS", "clear_data", "data_usage", "ALL_ACTIONS", "BACKGROUND", "BG_MAX", "INTERACTIVE", "LIMITS", "MARKER", "MEMORY_FILE",
            "OUT_DIR", "OWN_MARKERS", "PICTURE_EXT", "READ_ONLY", "ROOT_DIR", "SHOTGUN_DIR",
            "TEMPLATE", "Action", "ActionError", "ActionList", "Background", "build_context",
            "build_handoff", "build_instructions", "build_session_header", "build_session_prompt",

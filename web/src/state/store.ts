@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react'
 
 import { toast } from '@/components/liquid-glass/glass-toast'
 
-import type { Action, Answer, Api, Chat, ChatNow, ModalRequest, Output, PickedFile, TurnDetail, Picture, Proc, State, Theme, ThemePref, Todo, TodoItem, Workspace } from './types'
+import type { Action, Answer, Api, Chat, ChatNow, DataKind, ModalRequest, Output, PickedFile, TurnDetail, Picture, Proc, State, Theme, ThemePref, Todo, TodoItem, Workspace } from './types'
 
 export type * from './types'
 
@@ -148,6 +148,13 @@ export const cmd = {
   limits: () => api.limits(),
   setLimit: (name: string, value: string) => api.set_limit(name, value),
   resetLimits: () => api.reset_limits(),
+  dataUsage: () => api.data_usage(),
+  /** Clears one kind of data; answers the usage afterwards, or the error. */
+  async clearData(kind: DataKind) {
+    const res = await api.clear_data(kind)
+    if (kind === 'history' && !('error' in res)) set({ history: [], chats: null })
+    return res
+  },
   setChatRestore(chatRestore: boolean) { set({ chatRestore }); void api.set_chat_restore(chatRestore) },
   /** Saves the chat's address; returns what's wrong with it, or null. */
   async setChatUrl(url: string) {

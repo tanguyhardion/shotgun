@@ -18,6 +18,7 @@ from .chat import ChatWindow
 from .clipboard import Clipboard, digest
 from .config import BACK, MODES, load_config, save_config
 from .context import ContextCopies
+from .data import DataTools
 from .delivery import Delivery
 from .describe import describe
 from .focus import Composer, Focus
@@ -26,7 +27,7 @@ from .tools import ScriptTools
 from .window import system_theme, titlebar
 
 
-class Api(ScriptTools, ChatWindow, Delivery, ContextCopies, ChatHistory):
+class Api(ScriptTools, DataTools, ChatWindow, Delivery, ContextCopies, ChatHistory):
     """Methods JavaScript calls (window.pywebview.api.*). Public attributes are exposed too, so
     everything that isn't a method for the page is private."""
 

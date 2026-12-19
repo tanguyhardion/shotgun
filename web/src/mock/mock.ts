@@ -1,13 +1,14 @@
 // Fake api for working on the design in a browser: open index.html?mock
 // (add &pending, &pending=ask, &pending=plan, &flags, &results, &pictures, &procs, &nows, &theme=dark). mock_data.json holds real core output.
 import data from './mock_data.json'
-import { receive, type Action, type Api, type Limits, type Theme } from '@/state/store'
+import { receive, type Action, type Api, type DataUsage, type Limits, type Theme } from '@/state/store'
 
 const emit = (event: string, d: unknown) => receive({ event, data: d })
 const now = () => new Date().toTimeString().slice(0, 5)
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const params = new URLSearchParams(location.search)
 const lim = (value: number, min: number, max: number) => ({ value, default: value, min, max })
+let usage: DataUsage = { history: 184_320, snapshots: 12_582_912, out: 2_097_152, trash: 4_194_304 }
 let limits: Limits = {
   max_output_chars: lim(12000, 1000, 100000), max_total_chars: lim(60000, 5000, 400000), memory_chars: lim(8000, 500, 50000),
   default_timeout: lim(120, 5, 3600), max_timeout: lim(1800, 30, 14400), snapshot_limit_mb: lim(200, 10, 5000), read_limit: lim(400, 50, 5000),
@@ -78,6 +79,8 @@ export const api: Api = {
     limits = { ...limits, [name]: { ...l, value: n } }
     return limits
   },
+  async data_usage() { return usage },
+  async clear_data(kind) { usage = { ...usage, [kind]: 0 }; return usage },
   async reset_limits() { limits = Object.fromEntries(Object.entries(limits).map(([k, l]) => [k, { ...l, value: l.default }])); return limits },
   async pick_program() { return 'D:\\tools\\python\\python.exe' },
   async choose_workspace() { return ws },

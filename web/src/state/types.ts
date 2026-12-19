@@ -36,6 +36,9 @@ export type ScriptTool = { chosen: string; using: string; found: { path?: string
 /** Settings, Advanced: one limit, its default and the range it may take. */
 export type Limit = { value: number; default: number; min: number; max: number }
 export type Limits = Record<string, Limit>
+/** Settings, Data: bytes used in the workspace's .shotgun/ folder, by kind. */
+export type DataKind = 'history' | 'snapshots' | 'out' | 'trash'
+export type DataUsage = Record<DataKind, number>
 /** A past turn in the chat history. actions: [label, status] pairs. */
 export type PastTurn = { turn: number; time: string; summary: string; actions: [string, string][]; changed: string[] }
 /** named: who gave the chat its name; empty when its title is made up from its task list or first action. */
@@ -64,6 +67,8 @@ export type Api = {
   limits(): Promise<Limits>
   set_limit(name: string, value: string | number): Promise<Limits | { error: string }>
   reset_limits(): Promise<Limits>
+  data_usage(): Promise<DataUsage | null>
+  clear_data(kind: DataKind): Promise<DataUsage | { error: string }>
   choose_workspace(): Promise<Workspace | null>
   open_workspace(): Promise<unknown>
   read_clipboard(): Promise<unknown>

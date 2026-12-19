@@ -11,7 +11,7 @@ import {
 } from '@/components/liquid-glass/glass-dialog'
 
 import { Icon } from './icons'
-import { cmd, getState, useStore, type Limits, type ScriptTool, type ThemePref } from '@/state/store'
+import { cmd, getState, useStore, type DataKind, type DataUsage, type Limits, type ScriptTool, type ThemePref } from '@/state/store'
 
 const THEMES: { value: ThemePref; label: string }[] = [
   { value: 'light', label: 'Light' },
@@ -85,6 +85,8 @@ function Body() {
         <span className="settings-note">Windows follows the Windows setting as Shotgun starts.</span>
       </section>
 
+      <DataSection />
+
       <Advanced />
       </div>
 
@@ -92,6 +94,63 @@ function Body() {
         <button type="button" className="dialog-btn solid" autoFocus onClick={() => cmd.setSettings(false)}>Done</button>
       </GlassDialogFooter>
     </div>
+  )
+}
+
+const DATA_ROWS: { kind: DataKind; label: string; note: string }[] = [
+  { kind: 'history', label: 'Chat history', note: 'Past chats, their names and the activity log. Turn numbers keep counting.' },
+  { kind: 'snapshots', label: 'Undo backups', note: 'Copies made before each change. Once cleared, Undo can no longer bring files back.' },
+  { kind: 'out', label: 'Saved outputs', note: 'Full text of results that were cut short, and logs of background processes.' },
+  { kind: 'trash', label: 'Trash', note: 'Files removed by Delete and by Undo.' },
+]
+
+function bytes(n: number) {
+  if (n < 1024) return `${n} B`
+  const units = ['KB', 'MB', 'GB']
+  let v = n / 1024, i = 0
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++ }
+  return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`
+}
+
+/** The space Shotgun's records take in this workspace's .shotgun/ folder, and clearing each kind. */
+function DataSection() {
+  const s = useStore()
+  const [usage, setUsage] = useState<DataUsage | null>(null)
+  const [asking, setAsking] = useState<DataKind | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => { void cmd.dataUsage().then(setUsage) }, [s.ws?.path])
+  if (!s.ws || !usage) return null
+  const clear = async (kind: DataKind) => {
+    setAsking(null)
+    const res = await cmd.clearData(kind)
+    if ('error' in res) setError(res.error)
+    else { setError(null); setUsage(res) }
+  }
+  const total = Object.values(usage).reduce((a, b) => a + b, 0)
+  return (
+    <section className="settings-group">
+      <h3>Data <span className="settings-total">{bytes(total)}</span></h3>
+      <span className="settings-note">What Shotgun keeps in this workspace's .shotgun folder. Your own files are never touched.</span>
+      <div className="data-list">
+        {DATA_ROWS.map((r) => (
+          <div className="data-row" key={r.kind}>
+            <span className="data-text">
+              <span className="data-label">{r.label}<span className="data-size">{bytes(usage[r.kind])}</span></span>
+              <span className="settings-note">{r.note}</span>
+            </span>
+            {asking === r.kind ? (
+              <span className="data-actions">
+                <button type="button" className="dialog-btn solid" onClick={() => void clear(r.kind)}>Clear</button>
+                <button type="button" className="dialog-btn" onClick={() => setAsking(null)}>Keep</button>
+              </span>
+            ) : (
+              <button type="button" className="dialog-btn" disabled={usage[r.kind] === 0} onClick={() => setAsking(r.kind)}>Clear…</button>
+            )}
+          </div>
+        ))}
+      </div>
+      {error && <span className="settings-note bad" role="alert">{error}</span>}
+    </section>
   )
 }
 
