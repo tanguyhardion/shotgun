@@ -52,7 +52,7 @@ export function TopBar() {
     : s.watch ? 'Watching clipboard' : 'Clipboard watch off'
   return (
     <header className="topbar">
-      <div className="brand"><Mark /><span>Shotgun</span></div>
+      <div className="brand"><Mark /><span>Shotgun</span>{s.version && <span className="brand-version" title="Version">{s.version}</span>}</div>
 
       {s.ws ? (
         <GlassDropdownMenu>

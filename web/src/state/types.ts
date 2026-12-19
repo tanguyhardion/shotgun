@@ -52,7 +52,7 @@ export type Chat = { url: string; open: boolean }
 export type ChatNow = { id: number; title: string; named: string; started: string; turns: number }
 
 export type Api = {
-  init(): Promise<{ workspace: Workspace | null; mode: number; back?: number; flagged?: number; watch: boolean; theme: Theme; themePref?: ThemePref; chatRestore?: boolean; todo?: Todo; procs?: Proc[]; chat?: Chat; chatNow?: ChatNow | null }>
+  init(): Promise<{ version?: string; workspace: Workspace | null; mode: number; back?: number; flagged?: number; watch: boolean; theme: Theme; themePref?: ThemePref; chatRestore?: boolean; todo?: Todo; procs?: Proc[]; chat?: Chat; chatNow?: ChatNow | null }>
   set_mode(mode: number): Promise<unknown>
   set_back(back: number): Promise<unknown>
   set_flagged(flagged: number): Promise<unknown>
@@ -133,6 +133,8 @@ export type State = {
   themePref: ThemePref
   /** Open the chat window again at startup, when it was open at the end. */
   chatRestore: boolean
+  /** Shotgun's version, shown next to the title. */
+  version: string
   /** The AI's task list (@@TODO), kept per workspace. */
   todo: Todo
   /** Answers to the pending block's ASKs and the note on its PLAN, by action index. */

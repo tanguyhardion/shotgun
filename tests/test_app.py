@@ -535,3 +535,19 @@ class DataToolsTest(unittest.TestCase):
             self.api.clear_data("out")
         self.assertTrue(log.exists())
         self.assertFalse((self.ws.meta / "out" / "turn0001_all.txt").exists())
+
+
+class VersionTest(unittest.TestCase):
+    def test_version_is_semver_and_reaches_the_page(self):
+        import re
+        import shotgun
+        self.assertRegex(shotgun.__version__, r"^\d+\.\d+\.\d+$")
+        a = app.Api.__new__(app.Api)
+        a._ready = mock.Mock()
+        a._cfg = {}
+        a._ws = None
+        a._settings = core.Settings()
+        with mock.patch.object(app.Api, "_chat_info", return_value={"url": "", "open": False}), \
+             mock.patch.object(app.Api, "_theme", return_value="light"), \
+             mock.patch.object(app.Api, "_proc_list", return_value=[]):
+            self.assertEqual(a.init()["version"], shotgun.__version__)

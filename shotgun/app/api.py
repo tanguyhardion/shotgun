@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import core
+from .. import __version__, core
 from .chat import ChatWindow
 from .clipboard import Clipboard, digest
 from .config import BACK, MODES, load_config, save_config
@@ -128,7 +128,7 @@ class Api(ScriptTools, DataTools, ChatWindow, Delivery, ContextCopies, ChatHisto
     # ---- page lifecycle
     def init(self):
         self._ready.set()
-        return {"workspace": self._ws_info(), **self._prefs(),
+        return {"version": __version__, "workspace": self._ws_info(), **self._prefs(),
                 "watch": self._cfg.get("watch", True), "theme": self._theme(),
                 "themePref": self._cfg.get("theme", "system"),
                 "chatRestore": self._cfg.get("chat_restore", True), "todo": self._todo(), "procs": self._proc_list(),
