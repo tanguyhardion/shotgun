@@ -802,8 +802,8 @@ class App:
         if not res:
             messagebox.showinfo("Undo", "Nothing to undo.")
             return
-        turn, restored, removed = res
-        self._copy(core.undo_message(turn, restored, removed))
+        turn, restored, removed, blocked = res
+        self._copy(core.undo_message(turn, restored, removed, blocked))
         self._status(f"Undid turn {turn}. A note for the AI is on the clipboard (paste it so it knows).", "ok")
 
     # ------------------------------------------------------------------ context helpers

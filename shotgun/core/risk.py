@@ -75,6 +75,7 @@ class _Found:
     def __init__(self, root):
         self.root = ntpath.normcase(ntpath.normpath(str(root)))
         self.items: dict[str, int] = {}         # reason -> first line it shows up on
+        self.writes: list[str] = []             # paths outside the workspace that aren't only read
 
     def add(self, line: int, why: str):
         self.items[why] = min(line, self.items.get(why, line))
@@ -86,7 +87,10 @@ class _Found:
         if not s or len(s) > 300 or "\n" in s:
             return
         def outside():
-            self.add(line, f"{OUTSIDE_READ if read and read() else OUTSIDE}: {s[:90]}")
+            only_read = bool(read and read())
+            if not only_read and s not in self.writes:
+                self.writes.append(s)
+            self.add(line, f"{OUTSIDE_READ if only_read else OUTSIDE}: {s[:90]}")
         if s == "~" or s[:2] in ("~/", "~\\") or re.match(r"%\w+%", s):
             return outside()
         if re.match(r"\\\\[\w.$-]+\\[\w$]|//[\w.-]+/[\w$]", s):
@@ -685,11 +689,7 @@ def _member(found: _Found, line: int, n: dict):
         found.add(line, f"runs code or changes macros (.{name})")
 
 
-def script_report(root, a: Action, powershell: str = Settings.powershell) -> list[tuple[str, str]]:
-    """Everything worth knowing about a PS or PY action, as (level, "line N: reason"), the lines being
-    the script's. Empty for a script that looks harmless and for every other action."""
-    if a.kind not in ("PS", "PY"):
-        return []
+def _check(root, a: Action, powershell: str) -> _Found:
     found = _Found(root)
     try:
         if a.kind == "PY":
@@ -698,7 +698,23 @@ def script_report(root, a: Action, powershell: str = Settings.powershell) -> lis
             _powershell(found, a.body, powershell)
     except Exception as e:                  # a check that breaks must never let the script through
         found.add(1, f"couldn't be checked ({type(e).__name__})")
-    return found.result()
+    return found
+
+
+def script_report(root, a: Action, powershell: str = Settings.powershell) -> list[tuple[str, str]]:
+    """Everything worth knowing about a PS or PY action, as (level, "line N: reason"), the lines being
+    the script's. Empty for a script that looks harmless and for every other action."""
+    if a.kind not in ("PS", "PY"):
+        return []
+    return _check(root, a, powershell).result()
+
+
+def script_outside(root, a: Action, powershell: str = Settings.powershell) -> list[str]:
+    """The paths outside the workspace that a script names and doesn't only read, as written in it
+    (so they can be backed up before it runs). Empty for every other action."""
+    if a.kind not in ("PS", "PY"):
+        return []
+    return list(_check(root, a, powershell).writes)
 
 
 def script_risks(root, a: Action, powershell: str = Settings.powershell, policy: str = "risky") -> list[str]:

@@ -86,7 +86,12 @@ def rejection_message(feedback: str, plan: bool = False) -> str:
             f"run or changed.\nUser's feedback: {fb}\nAdjust your plan and send a new block.")
 
 
-def undo_message(turn, restored, removed) -> str:
-    return (f"{MARKER} NOTE: the user undid turn {turn}. Restored: {', '.join(restored) or 'nothing'}. "
-            f"Removed (created in that turn): {', '.join(removed) or 'nothing'}. Other files were left as they are. "
-            "Re-read any file before editing it.")
+def undo_message(turn, restored, removed, blocked=()) -> str:
+    text = (f"{MARKER} NOTE: the user undid turn {turn}. Restored: {', '.join(restored) or 'nothing'}. "
+            f"Removed (created in that turn): {', '.join(removed) or 'nothing'}. Other files were left as they are. ")
+    if blocked:
+        text += ("NOT restored, because another program (probably Office) has them open: "
+                 + ", ".join(path for path, _ in blocked) + ". Their earlier versions are saved apart for the user, "
+                 "who will close the files and copy them back; until then those files still hold turn "
+                 f"{turn}'s changes. ")
+    return text + "Re-read any file before editing it."

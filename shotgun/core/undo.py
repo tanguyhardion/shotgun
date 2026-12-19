@@ -21,6 +21,7 @@ class TurnRecord:
         self.full_snapshot = False
         self.explicit: set[str] = set()      # saved by a file action, not just by the script snapshot
         self.settled = False                  # the script snapshot was cut down to what the turn changed
+        self.outside: dict[str, str] = {}     # a file outside the workspace -> its backup (see save_outside)
 
     def save(self, full: Path, _snapshot=False):
         rel = self.ws.rel(full)
@@ -39,6 +40,34 @@ class TurnRecord:
         else:
             self.saved[rel] = None
 
+    def save_outside(self, full: Path, limit_mb: int) -> str:
+        """Back up a file outside the workspace (one a script is about to change) so undo can restore it.
+        Answers a note for the AI when it can't be, else ''."""
+        key = str(full)
+        if key in self.outside:
+            return ""
+        try:
+            if full.stat().st_size > limit_mb * 1024 * 1024:
+                return f"note: {full} is over the {limit_mb} MB snapshot limit, so it isn't backed up and can't be undone"
+            dest = self.dir / "outside" / f"{len(self.outside) + 1}_{full.name}"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(full, dest)
+        except OSError as e:
+            return f"note: {full} couldn't be backed up ({e.strerror or type(e).__name__}), so it can't be undone"
+        self.outside[key] = str(dest)
+        return ""
+
+    def _settle_outside(self):
+        """Keep the backups of the outside files the turn really changed."""
+        for key, bak in list(self.outside.items()):
+            try:
+                same = filecmp.cmp(key, bak, shallow=False)
+            except OSError:
+                same = False
+            if same:
+                Path(bak).unlink(missing_ok=True)
+                del self.outside[key]
+
     def before_script(self, limit_mb: int) -> str:
         """Snapshot the whole workspace before the first script of the turn, if small enough."""
         if self.prescan is not None:
@@ -54,7 +83,7 @@ class TurnRecord:
         return ""
 
     def has_changes(self) -> bool:
-        return bool(self.saved) or self.prescan is not None
+        return bool(self.saved) or self.prescan is not None or bool(self.outside)
 
     def settle(self):
         """End of the turn: keep only the backups of files that changed, and record the files the
@@ -74,11 +103,15 @@ class TurnRecord:
         if not self.has_changes():
             return
         self.settle()
+        self._settle_outside()
+        if not self.has_changes():
+            shutil.rmtree(self.dir, ignore_errors=True)
+            return
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "record.json").write_text(json.dumps(
             {"turn": self.turn, "saved": self.saved, "prescan": list(self.prescan or []),
              "had_prescan": self.prescan is not None, "full_snapshot": self.full_snapshot,
-             "settled": self.settled}), "utf-8")
+             "settled": self.settled, "outside": {k: Path(v).name for k, v in self.outside.items()}}), "utf-8")
 
     @staticmethod
     def load(ws: Workspace, d: Path) -> "TurnRecord":
@@ -89,13 +122,14 @@ class TurnRecord:
         r.prescan = {k: None for k in data["prescan"]} if data["had_prescan"] else None
         r.full_snapshot = data["full_snapshot"]
         r.settled = data.get("settled", False)
+        r.outside = {k: str(d / "outside" / name) for k, name in (data.get("outside") or {}).items()}
         return r
 
     def undo(self):
         """Put back what the turn changed. Whatever undo replaces or removes goes to the trash
         (.shotgun/trash/undo-turnNNNN), so edits made after the turn are never lost."""
         trash = self.ws.meta / "trash" / f"undo-turn{self.turn:04d}"
-        restored, removed = [], []
+        restored, removed, blocked = [], [], []
 
         def to_trash(full: Path, rel: str, created=True):
             dest = trash / rel
@@ -133,8 +167,28 @@ class TurnRecord:
             else:
                 shutil.copy2(bak, full)
             restored.append(rel)
+        for n, (key, bak) in enumerate(self.outside.items(), 1):
+            full, b = Path(key), Path(bak)
+            if not b.is_file():
+                continue
+            try:
+                if full.is_file() and filecmp.cmp(full, b, shallow=False):
+                    continue
+            except OSError:
+                pass
+            try:
+                if full.exists():
+                    (trash / "outside").mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(full, trash / "outside" / f"{n}_{full.name}")
+                shutil.copy2(b, full)
+                restored.append(key)
+            except OSError:                 # in use, most likely open in Office: keep the earlier version for the user
+                kept = trash / "outside" / f"earlier_{n}_{full.name}"
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(b, kept)
+                blocked.append((key, str(kept)))
         shutil.rmtree(self.dir, ignore_errors=True)
-        return restored, removed
+        return restored, removed, blocked
 
 
 def undo_last(ws: Workspace):
@@ -143,9 +197,9 @@ def undo_last(ws: Workspace):
     if not dirs:
         return None
     rec = TurnRecord.load(ws, dirs[-1])
-    restored, removed = rec.undo()
+    restored, removed, blocked = rec.undo()
     ws.drop_history(rec.turn)
-    return rec.turn, restored, removed
+    return rec.turn, restored, removed, blocked
 
 
 def prune_snapshots(ws: Workspace, keep=20):

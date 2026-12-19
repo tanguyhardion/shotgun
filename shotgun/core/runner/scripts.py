@@ -8,16 +8,18 @@ import os
 import re
 from pathlib import Path
 
+from .. import outside
 from ..constants import OFFICE_EXT, OUT_DIR, SHOTGUN_DIR
 from ..errors import ActionError
 from ..process import python_exe, run_process
+from ..risk import script_outside
 from ..text import truthy, unified_diff
 from .base import int_attr
 
 
 class ScriptActions:
     def _script(self, a, rec, cmd, ext):
-        note = rec.before_script(self.s.snapshot_limit_mb)
+        note = "\n".join(filter(None, [rec.before_script(self.s.snapshot_limit_mb), self._backup_outside(a, rec)]))
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
         if truthy(a.attrs.get("background", "false")):
             return self._start_background(a, cmd, env, note)
@@ -45,6 +47,33 @@ class ScriptActions:
                    for k, v in (("created", created), ("modified", modified), ("deleted", deleted)) if v]
         parts.append("workspace changes: " + ("; ".join(changes) if changes else "none"))
         return code == 0 and not timed_out, "\n".join(parts)
+
+    ACTIVE_DOC = re.compile(r"(?i)\bActive(Workbook|Document|Presentation|Sheet|Window)\b")
+
+    def _backup_outside(self, a, rec) -> str:
+        """Before a script runs, back up the files outside the workspace it names (and the Office
+        documents it works on), so Undo can restore them. Answers notes for the AI about what couldn't be."""
+        notes, limit = [], self.s.snapshot_limit_mb
+        try:
+            for name in script_outside(self.ws.root, a, self.s.powershell):
+                p = outside.resolve(self.ws.root, name)
+                if p and not outside.inside(self.ws.root, p):
+                    notes.append(rec.save_outside(p, limit))
+            if outside.mentions_office(a.body):
+                body = a.body.lower()
+                docs = outside.open_documents()
+                named = [d for d in docs if re.split(r"[\\/]", d)[-1].lower() in body]
+                for doc in (named or (docs[:5] if self.ACTIVE_DOC.search(a.body) else [])):
+                    p = outside.local_copy(doc)
+                    if p is None:
+                        notes.append(f"note: {doc} is open in Office but has no copy on this computer, so it isn't backed "
+                                     "up and Undo can't restore it (SharePoint keeps its version history; before a big "
+                                     "change, SaveCopyAs a copy into the workspace)")
+                    elif not outside.inside(self.ws.root, p):
+                        notes.append(rec.save_outside(p, limit))
+        except Exception as e:      # a backup that fails must never stop the script
+            notes.append(f"note: files outside the workspace couldn't be backed up ({type(e).__name__}); Undo can't restore them")
+        return "\n".join(n for n in notes if n)
 
     def _script_diffs(self, rec, modified, created, max_files=10, max_lines=60) -> str:
         """What a script changed in text, Word, Excel, PowerPoint and PDF files, as diffs. The 'before'

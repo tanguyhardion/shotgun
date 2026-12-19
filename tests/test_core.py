@@ -236,7 +236,7 @@ class ScriptTests(Base):
         self.assertIn("héllo", text)
         self.assertIn("created: new.txt", text)
         self.assertIn("modified: keep.txt", text)
-        turn, restored, removed = core.undo_last(self.ws)
+        turn, restored, removed, _ = core.undo_last(self.ws)
         self.assertEqual((self.dir / "keep.txt").read_text(), "original")
         self.assertFalse((self.dir / "new.txt").exists())
         self.assertIn("new.txt", removed)
@@ -251,7 +251,7 @@ class ScriptTests(Base):
         (self.dir / "mine.txt").write_text("v2")
         (self.dir / "added.txt").write_text("new")
         (self.dir / "keep.txt").write_text("changed, then mine")
-        turn, restored, removed = core.undo_last(self.ws)
+        turn, restored, removed, _ = core.undo_last(self.ws)
         self.assertEqual(restored, ["keep.txt"])
         self.assertEqual(removed, [])
         self.assertEqual((self.dir / "keep.txt").read_text(), "original")
@@ -264,7 +264,7 @@ class ScriptTests(Base):
         text, ok = self.run_block('@@EDIT path="mine.txt"', "@@OLD", "v2", "@@NEW", "v3", "@@END",
                                   "@@PY", "print(1)", "@@END")
         self.assertTrue(ok, text)
-        turn, restored, removed = core.undo_last(self.ws)
+        turn, restored, removed, _ = core.undo_last(self.ws)
         self.assertEqual((restored, removed), (["mine.txt"], []))
         self.assertEqual((self.dir / "mine.txt").read_text(), "v2")
 

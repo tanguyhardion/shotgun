@@ -414,10 +414,16 @@ class Api(ScriptTools, DataTools, ChatWindow, Delivery, ContextCopies, ChatHisto
         if not res:
             self._status("Nothing to undo.", "idle")
             return False
-        turn, restored, removed = res
-        self._copy(core.undo_message(turn, restored, removed), f"Undid turn {turn}", "undo")
+        turn, restored, removed, blocked = res
+        self._copy(core.undo_message(turn, restored, removed, blocked), f"Undid turn {turn}", "undo")
         self._emit("chatinfo", self.current_chat())
-        self._status(f"Undid turn {turn}. A note for the AI is on the clipboard (paste it so it knows).", "ok")
+        if blocked:
+            names = ", ".join(Path(p).name for p, _ in blocked)
+            self._status(f"Undid turn {turn}, but {names} {'is' if len(blocked) == 1 else 'are'} open in another program and "
+                         f"couldn't be restored. Close {'it' if len(blocked) == 1 else 'them'} and copy the earlier version "
+                         f"from .shotgun/trash/undo-turn{turn:04d}/outside. A note for the AI is on the clipboard.", "error")
+        else:
+            self._status(f"Undid turn {turn}. A note for the AI is on the clipboard (paste it so it knows).", "ok")
         return True
 
     # ---- clipboard watcher (runs in its own thread)
