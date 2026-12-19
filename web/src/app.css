@@ -70,7 +70,8 @@
   .side-tabs { flex: none; padding: 14px 16px 6px; }
   .side-tabs > *, .setting-group > [role='radiogroup'] { width: 100%; }
   .side-tabs [role='radio'], .setting-group [role='radio'] { flex: 1; }
-  .side-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; }
+  /* the gutter is always kept, so the content doesn't shrink when the scrollbar appears (Quick settings opening) */
+  .side-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
   .side-badge { margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--fill); color: #fff; font: 600 11px/18px var(--font-sans); display: inline-block; text-align: center; }
   .side-empty { padding: 16px; margin: 0; }
   .side-foot { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; border-top: 1px solid var(--line); }

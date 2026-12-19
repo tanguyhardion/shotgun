@@ -1,5 +1,5 @@
 // The frame around the views: top bar, sidebar, status bar.
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 import { GlassButton, GlassTabs } from '@/components/liquid-glass'
 import { Switch } from '@/components/liquid-glass/controls/Switch'
@@ -96,15 +96,47 @@ const KIND_ICON: Record<string, IconName> = { reject: 'x', undo: 'undo', error: 
 export function Sidebar() {
   const s = useStore()
   const [tab, setTab] = useState<'session' | 'live'>('session')
-  // the settings at the bottom fold away; open unless the user folded them (remembered by the page)
-  const [footOpen, setFootOpen] = useState(() => localStorage.getItem('shotgun.footOpen') !== '0')
-  const toggleFoot = () => { localStorage.setItem('shotgun.footOpen', footOpen ? '0' : '1'); setFootOpen(!footOpen) }
+  // The settings at the bottom fold away. Folded for good when the user folded them (remembered by the
+  // page); otherwise open, unless the window is too short to show everything above them (Tools included),
+  // and then they fold by themselves. Opening them by hand holds until the page reloads.
+  const asideRef = useRef<HTMLElement>(null)
+  const [tight, setTight] = useState(false)
+  const [manual, setManual] = useState<boolean | null>(null)
+  const footOpen = localStorage.getItem('shotgun.footOpen') === '0' ? false : (manual ?? !tight)
+  const toggleFoot = () => {
+    if (footOpen) localStorage.setItem('shotgun.footOpen', '0')
+    else localStorage.removeItem('shotgun.footOpen')
+    setManual(!footOpen)
+  }
+  // tight: what the Session tab lists is taller than the room left with the settings open. Both sides
+  // leave the fold's own animation out, so the answer doesn't flip while it plays.
+  useLayoutEffect(() => {
+    const aside = asideRef.current
+    if (!aside || tab !== 'session') return
+    const body = aside.querySelector<HTMLElement>('.side-body')
+    const foot = aside.querySelector<HTMLElement>('.side-foot')
+    const footBody = aside.querySelector<HTMLElement>('.foot-body')
+    const inner = aside.querySelector<HTMLElement>('.foot-body > div')
+    const tabs = aside.querySelector<HTMLElement>('.side-tabs')
+    const first = body?.firstElementChild, last = body?.lastElementChild
+    if (!(body && foot && footBody && inner && tabs && first && last)) return
+    const measure = () => {
+      const needed = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top + 8
+      const room = aside.clientHeight - tabs.offsetHeight - (foot.offsetHeight - footBody.offsetHeight) - inner.scrollHeight
+      setTight(needed > room)
+    }
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(aside)
+    for (const el of Array.from(body.children)) watch.observe(el)
+    return () => watch.disconnect()
+  }, [tab, s.ws, s.chatNow, s.chat.open])
   const off = !s.ws
   const openTodo = s.todo.items.filter((i) => i.state !== 'done').length
   const running = s.procs.filter((p) => p.running).length
   const live = openTodo + running
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" ref={asideRef}>
       <div className="side-tabs">
         <GlassTabs
           key={s.theme}
