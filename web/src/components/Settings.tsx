@@ -16,7 +16,7 @@ import { cmd, getState, useStore, type DataKind, type DataUsage, type Limits, ty
 const THEMES: { value: ThemePref; label: string }[] = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
-  { value: 'system', label: 'Windows' },
+  { value: 'system', label: 'System' },
 ]
 
 export function Settings() {
@@ -83,7 +83,7 @@ function Body() {
           onValueChange={(v) => void cmd.setThemePref(v as ThemePref)}
           options={THEMES.map((t) => ({ value: t.value, label: <span className="seg-label">{t.label}</span> }))}
         />
-        <span className="settings-note">Windows follows the Windows setting as Shotgun starts.</span>
+        <span className="settings-note">System follows the Windows setting as Shotgun starts.</span>
       </section>
 
       <DataSection />
