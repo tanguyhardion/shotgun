@@ -18,10 +18,10 @@ MEMORY_FILE = "SHOTGUN.md"        # project memory: added to the session message
 OLD_DIR = ".sidecar"
 SKIP_DIRS = {SHOTGUN_DIR, OLD_DIR, ".git", "node_modules", "__pycache__", ".venv", "venv", ".idea", ".vscode"}
 # change nothing in the workspace
-READ_ONLY = {"READ", "LIST", "GLOB", "GREP", "SKILL", "TODO", "ASK", "PLAN", "OUTPUT", "DIFF"}
-BLOCK_ACTIONS = {"WRITE", "EDIT", "PS", "PY", "TODO", "ASK", "PLAN"}
+READ_ONLY = {"READ", "LIST", "GLOB", "GREP", "SKILL", "TODO", "ASK", "PLAN", "OUTPUT", "DIFF", "MAIL", "CALENDAR"}
+BLOCK_ACTIONS = {"WRITE", "EDIT", "PS", "PY", "TODO", "ASK", "PLAN", "DRAFT"}
 LINE_ACTIONS = {"READ", "LIST", "GLOB", "GREP", "DELETE", "ATTACH", "SKILL", "OUTPUT", "STOP",
-                "MOVE", "COPY", "MKDIR", "DIFF"}
+                "MOVE", "COPY", "MKDIR", "DIFF", "MAIL", "CALENDAR"}
 ALL_ACTIONS = BLOCK_ACTIONS | LINE_ACTIONS
 INTERACTIVE = {"ASK", "PLAN"}     # need the user: a block with one never runs on its own
 REQUIRED = {"READ": "path", "WRITE": "path", "EDIT": "path", "DELETE": "path",
@@ -60,3 +60,4 @@ class Settings:
     snapshot_limit_mb: int = 200       # full-workspace snapshot before scripts, if smaller
     read_limit: int = 400              # default lines per READ
     powershell: str = "powershell"     # or "pwsh"
+    outlook: bool = False              # MAIL, CALENDAR and DRAFT reach Outlook (Settings > Outlook)

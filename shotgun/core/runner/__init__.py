@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import time
 
-from ..constants import MARKER, READ_ONLY
+from ..constants import MARKER
+from ..protocol import is_read_only
 from ..errors import ActionError
 from ..todo import format_todo, load_todo, todo_open
 from ..undo import TurnRecord, prune_snapshots
@@ -15,10 +16,12 @@ from .changes import ChangeActions
 from .conversation import ConversationActions
 from .diff import DiffActions
 from .files import FileActions
+from .outlook import OutlookActions
 from .scripts import ScriptActions
 
 
-class Runner(FileActions, ChangeActions, DiffActions, ScriptActions, ConversationActions, RunnerBase):
+class Runner(FileActions, ChangeActions, DiffActions, ScriptActions, ConversationActions, OutlookActions,
+             RunnerBase):
     def run_turn(self, actions, turn: int, progress=None):
         rec = TurnRecord(self.ws, turn)
         self._changed = []
@@ -29,7 +32,7 @@ class Runner(FileActions, ChangeActions, DiffActions, ScriptActions, Conversatio
         for i, a in enumerate(actions, 1):
             # after a failure, read-only actions still run (they can't depend on a change that didn't
             # happen); changes and scripts are skipped unless the block says keep_going=true
-            if failed and not keep_going and a.kind not in READ_ONLY:
+            if failed and not keep_going and not is_read_only(a):
                 blocks.append(f"[{i}] {a.label()}  -> SKIPPED (action {failed[0]} failed)")
                 done.append((a.label(), "SKIPPED"))
                 continue

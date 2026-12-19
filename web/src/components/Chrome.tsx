@@ -31,7 +31,7 @@ const BACK = [
 const FLAGGED = [
   { value: '0', label: tip('All', 'Ask all: every finding of the script check waits for you, even opening a document') },
   { value: '1', label: tip('Risky', 'Ask risky: opening documents and deleting inside the workspace run; anything else the check flags waits for you') },
-  { value: '2', label: tip('Never', 'Never ask: scripts run whatever the check finds, except ones that write, edit or delete outside the workspace (reading outside it is fine). The review still lists it, and Undo last turn restores the workspace') },
+  { value: '2', label: tip('Never', 'Never ask: scripts run whatever the check finds, except ones that write, edit or delete outside the workspace (reading outside it is fine) or send something. The review still lists it, and Undo last turn restores the workspace') },
 ]
 const BACK_HINT = [
   'Results go on the clipboard. You paste them.',

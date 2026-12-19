@@ -22,6 +22,7 @@ class TurnRecord:
         self.explicit: set[str] = set()      # saved by a file action, not just by the script snapshot
         self.settled = False                  # the script snapshot was cut down to what the turn changed
         self.outside: dict[str, str] = {}     # a file outside the workspace -> its backup (see save_outside)
+        self.drafts: list[dict] = []          # Outlook drafts DRAFT saved ({entry, store, subject}): undo deletes them
 
     def save(self, full: Path, _snapshot=False):
         rel = self.ws.rel(full)
@@ -83,7 +84,7 @@ class TurnRecord:
         return ""
 
     def has_changes(self) -> bool:
-        return bool(self.saved) or self.prescan is not None or bool(self.outside)
+        return bool(self.saved) or self.prescan is not None or bool(self.outside) or bool(self.drafts)
 
     def settle(self):
         """End of the turn: keep only the backups of files that changed, and record the files the
@@ -111,7 +112,8 @@ class TurnRecord:
         (self.dir / "record.json").write_text(json.dumps(
             {"turn": self.turn, "saved": self.saved, "prescan": list(self.prescan or []),
              "had_prescan": self.prescan is not None, "full_snapshot": self.full_snapshot,
-             "settled": self.settled, "outside": {k: Path(v).name for k, v in self.outside.items()}}), "utf-8")
+             "settled": self.settled, "outside": {k: Path(v).name for k, v in self.outside.items()},
+             "drafts": self.drafts}), "utf-8")
 
     @staticmethod
     def load(ws: Workspace, d: Path) -> "TurnRecord":
@@ -123,6 +125,7 @@ class TurnRecord:
         r.full_snapshot = data["full_snapshot"]
         r.settled = data.get("settled", False)
         r.outside = {k: str(d / "outside" / name) for k, name in (data.get("outside") or {}).items()}
+        r.drafts = data.get("drafts") or []
         return r
 
     def undo(self):
@@ -187,8 +190,24 @@ class TurnRecord:
                 kept.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(b, kept)
                 blocked.append((key, str(kept)))
+        removed += self._undo_drafts()
         shutil.rmtree(self.dir, ignore_errors=True)
         return restored, removed, blocked
+
+    def _undo_drafts(self) -> list[str]:
+        """Deletes the turn's Outlook drafts (to Deleted Items), unless they were sent."""
+        if not self.drafts:
+            return []
+        from . import outlook
+        from .errors import ActionError
+        try:
+            done = outlook.call({"op": "delete", "ids": self.drafts}).get("done") or []
+        except ActionError as e:
+            return [f'Outlook draft "{d.get("subject", "")}" (left: {e})' for d in self.drafts]
+        if isinstance(done, dict):
+            done = [done]
+        return [f'Outlook draft "{x.get("subject", "")}"' + (f" (left: {x['error']})" if x.get("error") else
+                                                             " (moved to Deleted Items)") for x in done]
 
 
 def undo_last(ws: Workspace):

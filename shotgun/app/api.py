@@ -135,7 +135,8 @@ class Api(ScriptTools, DataTools, ChatWindow, Delivery, ContextCopies, ChatHisto
                 "watch": self._cfg.get("watch", True), "theme": self._theme(),
                 "themePref": self._cfg.get("theme", "system"),
                 "chatRestore": self._cfg.get("chat_restore", True), "chatForward": self._cfg.get("chat_forward", True),
-                "sound": self._cfg.get("sound", True), "todo": self._todo(), "procs": self._proc_list(),
+                "sound": self._cfg.get("sound", True),
+                "outlook": self._settings.outlook, "todo": self._todo(), "procs": self._proc_list(),
                 "chat": self._chat_info(), "chatNow": self.current_chat()}
 
     def _todo(self):
@@ -324,7 +325,7 @@ class Api(ScriptTools, DataTools, ChatWindow, Delivery, ContextCopies, ChatHisto
         items = [describe(self._ws, a, self._settings.powershell, policy=self._policy()) for a in actions]
         self._emit("pending", {"actions": items, "turn": self._peek_turn()})
         mode = self._mode()
-        read_only = all(a.kind in core.READ_ONLY for a in actions)
+        read_only = all(core.is_read_only(a) for a in actions)
         if core.needs_user(actions):            # questions and plans always wait for the user
             if any(a.kind == "PLAN" for a in actions):
                 self._status("The AI proposes a plan. Approve it with Ctrl+Enter, or ask for changes.", "ready")

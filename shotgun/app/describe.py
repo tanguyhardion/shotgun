@@ -3,11 +3,11 @@ from __future__ import annotations
 
 from .. import core
 
-CHANGE_KINDS = {"WRITE", "EDIT", "ATTACH", "STOP", "MOVE", "COPY", "MKDIR"}  # everything else that isn't read-only runs code or deletes
+CHANGE_KINDS = {"WRITE", "EDIT", "ATTACH", "STOP", "MOVE", "COPY", "MKDIR", "DRAFT", "MAIL"}  # everything else that isn't read-only runs code or deletes
 
 
-def _group(kind: str) -> str:
-    return "read" if kind in core.READ_ONLY else "change" if kind in CHANGE_KINDS else "risky"
+def _group(a: core.Action) -> str:
+    return "read" if core.is_read_only(a) else "change" if a.kind in CHANGE_KINDS else "risky"
 
 
 def _lines(n: int) -> str:
@@ -30,6 +30,8 @@ def describe(ws: core.Workspace, a: core.Action, powershell: str = core.Settings
         mode = a.kind.lower()
     elif a.kind in ("PS", "PY"):
         mode = "code"
+    elif a.kind == "DRAFT":
+        mode = "mail"
     elif head.startswith(("OVERWRITE", "EDIT")) and body.startswith("---"):
         mode = "diff"
     elif head.startswith("CREATE"):
@@ -57,7 +59,7 @@ def describe(ws: core.Workspace, a: core.Action, powershell: str = core.Settings
     label = a.label()
     target = a.attrs.get("goal") or "task list" if a.kind == "TODO" else label[len(a.kind):].strip()
     report = core.script_report(ws.root, a, powershell)
-    d = {"kind": a.kind, "group": _group(a.kind), "target": target,
+    d = {"kind": a.kind, "group": _group(a), "target": target,
          "label": label, "head": head, "body": body, "mode": mode, "stats": stats, "fails": fails,
          "lang": "powershell" if a.kind == "PS" else "python" if a.kind == "PY" else "",
          "flags": [t for l, t in report if core.waits(l, policy)],

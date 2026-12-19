@@ -9,7 +9,7 @@ export type * from './types'
 
 let state: State = {
   ready: false, ws: null, view: 'idle', pending: null, block: 0, sel: 0, running: false, at: null,
-  history: [], chats: null, shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], chat: { url: '', open: false }, chatNow: null, version: '', watch: true, mode: 0, back: 0, flagged: 1, theme: 'light', themePref: 'system', chatRestore: true, chatForward: true, sound: true,   // as the page's CSS starts, until boot() applies the saved theme
+  history: [], chats: null, shown: null, todo: { goal: '', items: [] }, answers: {}, procs: [], chat: { url: '', open: false }, chatNow: null, version: '', watch: true, mode: 0, back: 0, flagged: 1, theme: 'light', themePref: 'system', chatRestore: true, chatForward: true, sound: true, outlook: false,   // as the page's CSS starts, until boot() applies the saved theme
   status: { msg: 'Starting…', kind: 'idle' }, modal: null, help: false, settings: false,
 }
 const listeners = new Set<() => void>()
@@ -52,7 +52,7 @@ export async function boot(bridge: Api) {
   const st = await api.init()
   applyTheme(st.theme)
   home({
-    ready: true, version: st.version ?? '', themePref: st.themePref ?? 'system', chatRestore: st.chatRestore ?? true, chatForward: st.chatForward ?? true, sound: st.sound ?? true, ws: st.workspace, mode: st.mode, back: st.back ?? 0, flagged: st.flagged ?? 1, watch: st.watch, todo: st.todo ?? state.todo, procs: st.procs ?? [], chat: st.chat ?? state.chat, chatNow: st.chatNow ?? null,
+    ready: true, version: st.version ?? '', themePref: st.themePref ?? 'system', chatRestore: st.chatRestore ?? true, chatForward: st.chatForward ?? true, sound: st.sound ?? true, outlook: st.outlook ?? false, ws: st.workspace, mode: st.mode, back: st.back ?? 0, flagged: st.flagged ?? 1, watch: st.watch, todo: st.todo ?? state.todo, procs: st.procs ?? [], chat: st.chat ?? state.chat, chatNow: st.chatNow ?? null,
     status: {
       msg: !st.workspace ? 'Choose a workspace folder to start.'
          : st.chat?.open ? 'Ready. Start a new chat in the chat window and write your task.'
@@ -159,6 +159,7 @@ export const cmd = {
   setChatRestore(chatRestore: boolean) { set({ chatRestore }); void api.set_chat_restore(chatRestore) },
   setChatForward(chatForward: boolean) { set({ chatForward }); void api.set_chat_forward(chatForward) },
   setSound(sound: boolean) { set({ sound }); void api.set_sound(sound) },
+  setOutlook(outlook: boolean) { set({ outlook }); void api.set_outlook(outlook) },
   /** Saves the chat's address; returns what's wrong with it, or null. */
   async setChatUrl(url: string) {
     const res = await api.set_chat_url(url)

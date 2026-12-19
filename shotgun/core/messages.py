@@ -66,6 +66,22 @@ def preview(ws: Workspace, a: Action) -> str:
             goal = a.attrs.get("goal", "")
             return ("TASK LIST" + (f": {goal}" if goal else "") + "\n\n"
                     + "\n".join(f"{TODO_MARK[i['state']]} {i['text']}" for i in items))
+        if a.kind == "DRAFT":
+            from .outlook import Ids
+            names = Ids(ws.meta).map
+            at, rows = a.attrs, []
+            for k, label in (("reply_to", "reply to"), ("reply_all", "reply all"), ("forward", "forward")):
+                if at.get(k):
+                    subject = (names.get(at[k].lower()) or {}).get("subject", "")
+                    rows.append(f"{label} = {at[k]}" + (f"  ({subject})" if subject else ""))
+            rows += [f"{k} = {at[k]}" for k in ("to", "cc", "subject", "attach") if at.get(k)]
+            return "DRAFT saved to Outlook's Drafts, never sent\n\n" + "\n".join(rows) + "\n\n" + a.body.strip()
+        if a.kind == "MAIL" and a.attrs.get("save"):
+            full = ws.resolve(a.attrs["save"])
+            if full.exists() and not full.is_dir():
+                raise ActionError(f"{a.attrs['save']} is a file")
+            return (f"MAIL {a.attrs['id']}: read it and save its attachments into {ws.rel(full)}\n\n"
+                    + "\n".join(f"{k} = {v}" for k, v in a.attrs.items()))
         return f"{a.kind} (read-only)\n\n" + "\n".join(f"{k} = {v}" for k, v in a.attrs.items())
     except ActionError as e:
         return f"{a.kind} {a.path or ''}\n\nWILL FAIL: {e}"

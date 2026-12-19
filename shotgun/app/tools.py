@@ -14,6 +14,7 @@ class ScriptTools:
         """Puts the saved choices to use (at startup)."""
         core.set_python(self._cfg.get("python", ""))
         self._settings.powershell = self._cfg.get("powershell") or core.Settings.powershell
+        self._settings.outlook = bool(self._cfg.get("outlook", False))
         for name, value in (self._cfg.get("limits") or {}).items():
             if name in core.LIMITS and self._limit_ok(name, value):
                 setattr(self._settings, name, value)
@@ -54,6 +55,11 @@ class ScriptTools:
         self._settings.powershell = exe or core.Settings.powershell
         self._scripts_changed()
         return {"value": self._settings.powershell, "version": version or core.powershell_version(self._settings.powershell) or ""}
+
+    def set_outlook(self, on: bool):
+        """Whether MAIL, CALENDAR and DRAFT may reach Outlook. Off by default: what they read goes to the chat."""
+        self._settings.outlook = bool(on)
+        self._set_cfg("outlook", bool(on))
 
     def pick_program(self):
         """A file dialog for a program (python.exe, pwsh.exe…): its path, or None."""

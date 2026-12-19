@@ -13,7 +13,7 @@ const KIND_ICON: Record<string, IconName> = {
   READ: 'eye', LIST: 'map', GLOB: 'search', GREP: 'search', SKILL: 'book', WRITE: 'plus',
   EDIT: 'edit', ATTACH: 'pin', DELETE: 'trash', PS: 'term', PY: 'term', TODO: 'list',
   ASK: 'help', PLAN: 'map', OUTPUT: 'term', STOP: 'stop', MOVE: 'next', COPY: 'copy', MKDIR: 'folder',
-  DIFF: 'edit',
+  DIFF: 'edit', MAIL: 'eye', CALENDAR: 'list', DRAFT: 'edit',
 }
 
 function Stats({ stats = '' }: { stats?: string }) {
@@ -124,7 +124,7 @@ export function Review() {
 function Preview({ a, i }: { a: Action; i: number }) {
   const title = a.mode === 'todo' ? a.head.replace(/^TASK LIST:? ?/, '') || 'Task list'
     : a.mode === 'ask' ? 'Question' : a.mode === 'plan' ? a.target || 'Plan'
-    : a.mode === 'info' ? a.target || '.' : a.head.startsWith(a.kind + ' ') ? a.head.slice(a.kind.length + 1) : a.head
+    : a.mode === 'info' ? a.target || '.' : a.mode === 'mail' ? a.target || 'Draft' : a.head.startsWith(a.kind + ' ') ? a.head.slice(a.kind.length + 1) : a.head
   return (
     <div className="preview">
       <div className="preview-head">
@@ -138,6 +138,7 @@ function Preview({ a, i }: { a: Action; i: number }) {
         {a.mode === 'diff' ? <Diff text={a.body} />
           : a.mode === 'create' ? <Code text={a.body.replace(/\n$/, '')} cls="add" />
           : a.mode === 'code' ? <Code text={a.body} />
+          : a.mode === 'mail' ? <Mail a={a} />
           : a.mode === 'fail' ? <Fail body={a.body} />
           : a.mode === 'todo' ? <TodoPreview body={a.body} />
           : a.mode === 'ask' ? <Ask a={a} i={i} />
@@ -282,6 +283,22 @@ const Notes = ({ notes }: { notes: string[] }) => (
   </div>
 )
 
+/** DRAFT: who it's for, then the text, as the mail will read. */
+function Mail({ a }: { a: Action }) {
+  const cut = a.body.indexOf('\n\n')
+  const head = cut < 0 ? a.body : a.body.slice(0, cut), text = cut < 0 ? '' : a.body.slice(cut + 2)
+  const kv = head.split('\n').map((l) => /^([\w ]+?) = (.*)$/.exec(l)).filter((m) => m !== null)
+  return (
+    <>
+      <div className="notice"><Icon name="edit" /><div>Saved to Outlook's Drafts, never sent: you check it and send it from Outlook. Undo last turn deletes it.</div></div>
+      {kv.length > 0 && (
+        <dl className="kv">{kv.map((m) => [<dt key={m[1]}>{m[1]}</dt>, <dd key={m[1] + ' value'}>{m[2]}</dd>])}</dl>
+      )}
+      <Markdown text={text} />
+    </>
+  )
+}
+
 /** Read-only actions and one-liners. */
 function Info({ a }: { a: Action }) {
   let note = {
@@ -292,6 +309,9 @@ function Info({ a }: { a: Action }) {
   }[a.group]
   if (a.kind === 'STOP') note = 'Ends a background process the AI started, and its child processes.'
   else if (a.kind === 'OUTPUT') note = "Read-only: shows a background process's state and its new output."
+  else if (a.kind === 'MAIL' && a.group === 'change') note = "Reads a message in Outlook and saves its attachments into the workspace. Undo last turn removes them."
+  else if (a.kind === 'MAIL' || a.kind === 'CALENDAR') note = 'Reads Outlook without changing it (mail stays unread). What it finds goes to the chat.'
+
   const kv = a.body.split('\n').map((l) => /^(\w+) = (.*)$/.exec(l)).filter((m) => m !== null)
   return (
     <>

@@ -176,5 +176,63 @@
    "fails": false,
    "lang": ""
   }
+ ],
+ "mail": [
+  {
+   "kind": "MAIL",
+   "group": "read",
+   "target": "inbox  (unread=true since=7d)",
+   "label": "MAIL  inbox  (unread=true since=7d)",
+   "head": "MAIL (read-only)",
+   "body": "unread = true\nsince = 7d",
+   "mode": "info",
+   "stats": "",
+   "fails": false,
+   "lang": "",
+   "flags": [],
+   "notes": []
+  },
+  {
+   "kind": "CALENDAR",
+   "group": "read",
+   "target": "today to +7d",
+   "label": "CALENDAR  today to +7d",
+   "head": "CALENDAR (read-only)",
+   "body": "from = today\nto = +7d",
+   "mode": "info",
+   "stats": "",
+   "fails": false,
+   "lang": "",
+   "flags": [],
+   "notes": []
+  },
+  {
+   "kind": "MAIL",
+   "group": "change",
+   "target": "41e24590  (save=mail/q3)",
+   "label": "MAIL  41e24590  (save=mail/q3)",
+   "head": "MAIL 41e24590: read it and save its attachments into mail/q3",
+   "body": "id = 41e24590\nsave = mail/q3",
+   "mode": "info",
+   "stats": "",
+   "fails": false,
+   "lang": "",
+   "flags": [],
+   "notes": []
+  },
+  {
+   "kind": "DRAFT",
+   "group": "change",
+   "target": "reply all 41e24590",
+   "label": "DRAFT  reply all 41e24590",
+   "head": "DRAFT saved to Outlook's Drafts, never sent",
+   "body": "reply all = 41e24590  (Q3 figures)\ncc = bob@corp.com\n\nHi Alice,\n\nThanks, the figures look right. I'll send the deck on Friday.\n\nBest,\nSam",
+   "mode": "mail",
+   "stats": "",
+   "fails": false,
+   "lang": "",
+   "flags": [],
+   "notes": []
+  }
  ]
 }

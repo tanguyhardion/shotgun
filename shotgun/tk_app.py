@@ -693,7 +693,7 @@ class App:
         self.empty_lbl.place_forget()
         counts = {"read": 0, "change": 0, "risky": 0}
         for i, a in enumerate(actions):
-            group = "read" if a.kind in core.READ_ONLY else "change" if a.kind in CHANGE_KINDS else "risky"
+            group = "read" if core.is_read_only(a) else "change" if a.kind in CHANGE_KINDS else "risky"
             counts[group] += 1
             target = a.label()[len(a.kind):].strip()
             self.tree.insert("", "end", iid=str(i), values=(f"{i + 1}  ", a.kind, target), tags=(group,))
@@ -708,7 +708,7 @@ class App:
         self.run_btn.configure(state="normal")
         self.reject_btn.configure(state="normal")
         mode = self.mode_var.get()
-        read_only = all(a.kind in core.READ_ONLY for a in actions)
+        read_only = all(core.is_read_only(a) for a in actions)
         flagged = mode == MODES[2] and any(core.script_risks(self.ws.root, a, policy=self.cfg.get("flagged", "risky")) for a in actions)
         if not core.needs_user(actions) and not flagged and (mode == MODES[2] or (mode == MODES[1] and read_only)):
             self._run()

@@ -29,7 +29,7 @@ from .git import git_section, in_git_repo
 from .messages import parse_error_message, preview, rejection_message, undo_message
 from .process import (auto_python, powershell_candidates, powershell_version, python_candidates, python_exe, python_version,
                       set_python)
-from .protocol import Action, ActionList, looks_like_block, needs_user, parse
+from .protocol import Action, ActionList, is_read_only, looks_like_block, needs_user, parse
 from .risk import POLICIES, script_notes, script_outside, script_report, script_risks, waits
 from .runner import Runner
 from .session import (build_context, build_handoff, build_instructions, build_session_header,
@@ -46,7 +46,7 @@ __all__ = ["DATA_KINDS", "clear_data", "data_usage", "ALL_ACTIONS", "BACKGROUND"
            "build_handoff", "build_instructions", "build_session_header", "build_session_prompt",
            "auto_python", "cached_environment", "chat_todo", "detect_environment", "warm_environment", "extract_lines", "find_office", "find_soffice", "format_todo",
            "git_section", "in_git_repo", "list_skills", "load_todo", "looks_like_block",
-           "needs_user", "parse", "parse_error_message", "parse_todo", "ParseError", "preview",
+           "is_read_only", "needs_user", "parse", "parse_error_message", "parse_todo", "ParseError", "preview",
            "project_memory", "prune_snapshots", "powershell_candidates", "powershell_version", "python_candidates", "python_exe", "python_version", "set_python", "rejection_message", "Runner", "save_todo", "script_notes", "script_outside", "script_report", "script_risks", "waits", "POLICIES", "Settings",
            "skills_summary", "todo_open", "truncate", "truthy", "TurnRecord", "undo_last",
            "undo_message", "Workspace", "short_name", "workspace_map"]

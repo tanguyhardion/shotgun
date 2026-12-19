@@ -48,6 +48,21 @@ class Action:
             return f"PLAN  {(self.attrs.get('title') or first)[:80]}"
         if self.kind == "OUTPUT" and not self.attrs.get("id"):
             return "OUTPUT  (all background processes)"
+        if self.kind == "DRAFT":
+            at = self.attrs
+            ref = next((f"{k.replace('_', ' ')} {at[k]}" for k in ("reply_to", "reply_all", "forward") if at.get(k)), "")
+            what = ref + (f" to {at['to']}" if at.get("to") else "") + (f": {at['subject']}" if at.get("subject") else "")
+            return f"DRAFT  {what.strip()[:90]}"
+        if self.kind in ("MAIL", "CALENDAR") and not self.attrs.get("id"):
+            at = self.attrs
+            if self.kind == "CALENDAR":
+                main = f"{at.get('from', 'today')} to {at.get('to', '+7 days')}"
+                extra = {k: v for k, v in at.items() if k not in ("from", "to")}
+            else:
+                main = at.get("folder", "inbox")
+                extra = {k: v for k, v in at.items() if k != "folder"}
+            more = " ".join(f"{k}={v}" for k, v in extra.items())
+            return f"{self.kind}  {main}" + (f"  ({more})" if more else "")
         if self.kind in ("PS", "PY"):
             first = next((l.strip() for l in self.body.splitlines() if l.strip()), "")
             return f"{self.kind}  {first[:70]}"
@@ -172,6 +187,8 @@ def parse(text: str):
                 act.body = "\n".join(body)
             if kind in ("PS", "PY") and not act.body.strip():
                 raise ParseError(f"line {act.line}: @@{kind} has an empty script")
+            if kind == "DRAFT" and not act.body.strip():
+                raise ParseError(f"line {act.line}: @@DRAFT is empty: write the mail's text between @@DRAFT and @@END")
             if kind == "PLAN" and not act.body.strip():
                 raise ParseError(f"line {act.line}: @@PLAN is empty: write the plan between @@PLAN and @@END")
             if kind == "ASK" and len(act.options) > ASK_MAX:
@@ -182,6 +199,8 @@ def parse(text: str):
         if need and not act.attrs.get(need):
             raise ParseError(f'line {act.line}: @@{kind} needs {need}="..."'
                              + (' (or pattern="..." to read several files)' if kind == "READ" else ""))
+        if kind == "MAIL" and act.attrs.get("save") and not act.attrs.get("id"):
+            raise ParseError(f'line {act.line}: @@MAIL save="folder" needs id="..." (the message whose attachments to save)')
         if kind in ("MOVE", "COPY") and not act.attrs.get("to"):
             raise ParseError(f'line {act.line}: @@{kind} needs to="..." (where the file or folder goes)')
         actions.append(act)
@@ -191,12 +210,17 @@ def parse(text: str):
     if len(plans) > 1:
         raise ParseError(f"line {plans[1].line}: one @@PLAN per block")
     if plans:
-        doing = next((a for a in actions if a.kind not in READ_ONLY), None)
+        doing = next((a for a in actions if not is_read_only(a)), None)
         if doing:
             raise ParseError(f"line {doing.line}: @@{doing.kind} can't be in the same block as @@PLAN: a plan is "
                              "approved before anything changes. Send the plan (with read-only actions at most), "
                              "wait for the approval, then do the work in the next block")
     return actions
+
+
+def is_read_only(a: Action) -> bool:
+    """Whether an action only looks: MAIL is, unless it saves attachments into the workspace."""
+    return a.kind in READ_ONLY and not (a.kind == "MAIL" and a.attrs.get("save"))
 
 
 def needs_user(actions) -> bool:
