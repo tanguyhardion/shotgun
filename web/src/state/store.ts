@@ -275,7 +275,25 @@ export const cmd = {
   },
   historyTurn: (turn: number): Promise<TurnDetail | null> => api.history_turn(turn),
   /** A new chat on purpose: in the chat window the chat site's start page, otherwise the session copied. */
-  newChat: () => void api.new_chat(),
+  /** The one way to start a chat: the chat window on its start page, or (no chat address, and none
+   *  given when asked) the session copied. */
+  async newChat() {
+    if (!state.chat.url) {
+      const got = await ask({
+        title: 'Start a new chat',
+        text: "The address of the AI chat you use, e.g. your company's LibreChat. It opens in a Shotgun window and Shotgun adds the session to your first message. Leave it empty to copy the session instead and paste it into a chat in your own browser.",
+        ok: 'Start',
+        input: { placeholder: 'https://chat.example.com', line: true, value: '' },
+      })
+      if (typeof got !== 'string') return
+      if (got.trim()) {
+        const res = await api.open_chat(got.trim())
+        set({ chat: { url: res.url, open: res.open } })
+        if (res.error) return void toast(res.error)
+      }
+    }
+    void api.new_chat()
+  },
   /** Names a chat (empty: back to the made-up title); the list updates in place. */
   async rename(chat: number, name: string) {
     set({ chats: await api.rename_chat(chat, name) })

@@ -1,4 +1,4 @@
-import{t as e}from"./index-BJoLNUpr.js";var t={actions:[{kind:`READ`,group:`read`,target:`notes.md`,label:`READ  notes.md`,head:`READ (read-only)`,body:`path = notes.md`,mode:`info`,stats:``,fails:!1,lang:``},{kind:`TODO`,group:`read`,target:`Write the Q3 summary and export it to PDF`,label:`TODO  1/4 done`,head:`TASK LIST: Write the Q3 summary and export it to PDF`,body:`[x] Read notes.md and the sales workbook
+import{t as e}from"./index-DdgSmRjC.js";var t={actions:[{kind:`READ`,group:`read`,target:`notes.md`,label:`READ  notes.md`,head:`READ (read-only)`,body:`path = notes.md`,mode:`info`,stats:``,fails:!1,lang:``},{kind:`TODO`,group:`read`,target:`Write the Q3 summary and export it to PDF`,label:`TODO  1/4 done`,head:`TASK LIST: Write the Q3 summary and export it to PDF`,body:`[x] Read notes.md and the sales workbook
 [>] Write summary.md
 [ ] Fix the revenue formula in build.py
 [ ] Export the report to PDF through Word`,mode:`todo`,stats:`1/4 done`,fails:!1,lang:``},{kind:`GREP`,group:`read`,target:`revenue  (glob=**/*.md i=true)`,label:`GREP  revenue  (glob=**/*.md i=true)`,head:`GREP (read-only)`,body:`pattern = revenue

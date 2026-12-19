@@ -118,17 +118,20 @@ export function Sidebar() {
         {tab === 'session' ? (
           <>
             <section className="side-section">
-              <GlassButton material="tinted" size="lg" disabled={off} onClick={() => void cmd.openChat()}
+              <GlassButton material="tinted" size="lg" disabled={off} onClick={() => void cmd.newChat()}
                 className="w-full bg-(--fill) text-white disabled:bg-(--muted)! disabled:text-(--ink-3)! disabled:opacity-100!"
-                title={s.chat.url ? s.chat.url : 'Open your AI chat in a Shotgun window: nothing to copy, neither the session nor the blocks'}
-                icon={<Icon name="open" />} iconPosition="start">
-                {s.chat.open ? 'Show chat' : 'Open chat'}
+                title={s.chat.url
+                  ? 'Opens your AI chat on its start page in a Shotgun window, and the next turns count as a new chat. Write your task there: Shotgun adds the session to your first message'
+                  : 'Starts a new chat: with your chat\'s address it opens in a Shotgun window; otherwise the session is copied, to paste into a new chat with your agent'}
+                icon={<Icon name="plus" />} iconPosition="start">
+                New chat
               </GlassButton>
-              <GlassButton size="md" className="w-full mt-2" disabled={off} onClick={cmd.prompt}
-                title={s.chat.open ? 'Not needed in the chat window: write your task in a new chat there' : 'Paste it into a new chat with your agent, then add your task'}
-                icon={<Icon name="copy" />} iconPosition="start">
-                Copy session
-              </GlassButton>
+              {s.chat.open && (
+                <GlassButton size="md" className="w-full mt-2" disabled={off} onClick={() => void cmd.openChat()}
+                  title="Bring the chat window forward" icon={<Icon name="open" />} iconPosition="start">
+                  Show chat
+                </GlassButton>
+              )}
             </section>
 
             <section className="side-section">
@@ -144,10 +147,6 @@ export function Sidebar() {
                 </div>
               ) : <p className="side-hint !mt-0">Choose a workspace to start a chat.</p>}
               <nav className="side-nav">
-                <button disabled={off} onClick={cmd.newChat}
-                  title={s.chat.open ? 'Opens the chat site\'s start page in the chat window. The next turns count as a new chat' : 'Copies the session: paste it into a new chat with your agent. The next turns count as a new chat'}>
-                  <Icon name="plus" />New chat
-                </button>
                 <button disabled={off || !s.chatNow?.turns} onClick={cmd.handoff} title="When this chat's context is full: a session message for a new chat that carries on the task (goal, task list, files changed, the turns so far)">
                   <Icon name="next" />Continue in new chat
                 </button>
@@ -163,6 +162,10 @@ export function Sidebar() {
               <nav className="side-nav !mt-0">
                 <button disabled={off} onClick={() => void cmd.undo()}><Icon name="undo" />Undo last turn</button>
                 <button disabled={off} onClick={() => void cmd.share()}><Icon name="files" />Share files…</button>
+                <button disabled={off} onClick={cmd.prompt}
+                  title="For a chat in your own browser: paste it into a new chat with your agent, then add your task. Not needed in the chat window">
+                  <Icon name="copy" />Copy session
+                </button>
                 <button disabled={off} onClick={cmd.map}><Icon name="map" />Copy workspace map</button>
                 <button onClick={cmd.instructions}
                   title="Paste them into your AI agent's instructions once, and again when the AI says they're out of date">

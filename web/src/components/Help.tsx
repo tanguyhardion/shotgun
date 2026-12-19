@@ -32,9 +32,9 @@ export function Help() {
               <li><b>Once:</b> click <b>Copy agent instructions</b> and paste them into a saved agent, project or gem in your AI,
                 so every chat with it knows the protocol. When the AI says its instructions are out of date (Shotgun changed), copy them again and update the agent;
                 if someone else set up the agent you use, tell them instead.</li>
-              <li><b>Each chat:</b> click <b>Open chat</b> (sidebar), start a new chat with that agent in that window and just write
+              <li><b>Each chat:</b> click <b>New chat</b> (sidebar; the first time it asks for your chat's address), pick that agent in the window that opens and just write
                 your task: Shotgun puts the session message in front of it. That's the easiest way, with nothing to copy.
-                In your usual browser instead, click <b>Copy session</b>, paste it into a new chat and write your task after it.</li>
+                In your usual browser instead, click <b>Copy session</b> (under Tools), paste it into a new chat and write your task after it.</li>
             </ol>
 
             <h3>Approval mode (top bar)</h3>
@@ -54,7 +54,7 @@ export function Help() {
               workspace whatever the setting, but not what a script did outside it.</p>
 
             <h3>Chat window (sidebar)</h3>
-            <p><b>Open chat</b> shows your AI chat (your company's LibreChat, say) in a Shotgun window. Give its address the
+            <p><b>New chat</b> opens your AI chat on its start page (and <b>Show chat</b> brings the window forward while it's open). It shows your AI chat (your company's LibreChat, say) in a Shotgun window. Give its address the
               first time and sign in once. In that window you copy nothing: start a new chat and write your task, and Shotgun
               puts the session message in front of your first message. It picks up the AI's block as soon as its answer
               finishes, and hands the results back in that window as the <b>Results</b> setting says. Change its address, or whether it opens again at startup, in <b>Settings</b> (the gear at the top), where <b>Advanced</b> also picks the Python and PowerShell that run the AI's scripts and sets the limits (output length, time limits, backup size).</p>
@@ -79,7 +79,7 @@ export function Help() {
             <h3>Handy</h3>
             <ul>
               <li><b>This chat</b> (sidebar) is the chat Shotgun counts turns in: its name, when it started and how many turns it has.
-                A chat starts when you click <b>New chat</b> or <b>Copy session</b>, or write the first message of a new chat in the chat
+                A chat starts when you click <b>New chat</b> or <b>Copy session</b> (Tools), or write the first message of a new chat in the chat
                 window; the Activity list marks where an earlier chat ends. The AI names the chat in its first block; you can rename it in the history.</li>
               <li><b>Continue in new chat:</b> when the chat gets too long, copies a summary (goal, task list, files changed) for a fresh chat.</li>
               <li><b>Chat history:</b> the past chats in this folder, by name and date (Today, Yesterday…), with each turn's block and results.

@@ -47,21 +47,24 @@ class ContextCopies:
 
     def new_chat(self):
         """The user starts a new chat on purpose. With the chat window open, it goes to the chat site's
-        start page; with it closed, it is opened on the start page. Either way the session is copied
-        too, to paste into a chat elsewhere."""
+        start page; with it closed, it is opened on the start page (Shotgun puts the session in front of
+        the first message, so nothing is copied). Without a chat address (or pywebview), the session is
+        copied, to paste into a new chat."""
         if not self._need_ws():
             return
-        version = self.copy_session()
         if self._cfg.get("chat_url"):
             try:
                 if self._chat is not None:
                     self._chat.load_url(self._cfg["chat_url"])
                     self._show_chat()
-                else:
-                    self.open_chat()
+                elif self.open_chat().get("error") or self._chat is None:
+                    return self.copy_session()
+                self._new_chat()
+                self._status("New chat: write your task in the chat window.", "ready")
+                return
             except Exception:
                 pass
-        return version
+        return self.copy_session()
 
     def copy_map(self):
         if self._need_ws():

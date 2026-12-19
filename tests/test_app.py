@@ -150,15 +150,15 @@ class ChatWindowTest(unittest.TestCase):
         a._cfg["chat_url"] = "https://chat.example.com/new"
         a.new_chat()                                    # closed: opened on the start page
         self.assertEqual(a._chat.url, "https://chat.example.com/new")
-        a.copy_session.assert_called_once()             # the session is copied too
+        a.copy_session.assert_not_called()              # Shotgun adds the session itself
         a._chat.url = "https://chat.example.com/c/old"
         a.new_chat()                                    # open: back to the start page, brought forward
         self.assertEqual(a._chat.url, "https://chat.example.com/new")
         a._show_chat.assert_called()
         a._chat, a._cfg["chat_url"] = None, ""
-        a.new_chat()                                    # no address: only the session is copied
+        a.new_chat()                                    # no address: the session is copied
         self.assertIsNone(a._chat)
-        self.assertEqual(a.copy_session.call_count, 3)
+        a.copy_session.assert_called_once()
 
     def test_settings_change_the_address_of_an_open_chat(self):
         self.api._emit = mock.MagicMock()
