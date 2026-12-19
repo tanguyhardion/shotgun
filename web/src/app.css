@@ -339,6 +339,7 @@
   .settings-input input { flex: 1; min-width: 0; box-sizing: border-box; height: 40px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 14px; background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--ink); font: 12.5px/1 var(--font-mono); user-select: text; }
   .settings-input input[aria-invalid] { border-color: var(--bad); }
   .settings-input .dialog-btn { flex: none; height: 40px; }
+  .data-row .dialog-btn { flex: none; height: 28px; padding: 0 12px; font-size: 12px; }
   .settings-input .dialog-btn:disabled { opacity: .4; cursor: default; filter: none; }
   .settings-row > div { width: 100%; justify-content: space-between; }
   .settings-fold { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; padding: 2px 6px 2px 0; border: 0; background: none; color: var(--ink-3); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; }

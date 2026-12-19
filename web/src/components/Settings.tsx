@@ -77,6 +77,7 @@ function Body() {
         <h3>Appearance</h3>
         <GlassTabs
           key={s.theme}
+          className="theme-tabs !flex w-full [&_button]:!flex-1 [&_button]:basis-0"
           aria-label="Theme"
           value={s.themePref}
           onValueChange={(v) => void cmd.setThemePref(v as ThemePref)}
