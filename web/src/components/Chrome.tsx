@@ -260,9 +260,9 @@ export function Sidebar() {
         <button type="button" className="settings-fold foot-fold" aria-expanded={footOpen} onClick={toggleFoot}
           title={footOpen ? 'Hide these settings' : 'Show Approval, Results, Flagged scripts and Watch clipboard'}>
           <Icon name="chev" className={footOpen ? '' : 'turned'} />Quick settings
-          {!footOpen && <span className="foot-summary">{[FOOT_NAMES[0][s.mode], FOOT_NAMES[1][s.back], FOOT_NAMES[2][s.flagged], s.watch ? '' : 'watch off'].filter(Boolean).join(' · ')}</span>}
+          <span className="foot-summary" data-open={!footOpen}><span>{[FOOT_NAMES[0][s.mode], FOOT_NAMES[1][s.back], FOOT_NAMES[2][s.flagged], s.watch ? '' : 'watch off'].filter(Boolean).join(' · ')}</span></span>
         </button>
-        {footOpen && <>
+        <div className="foot-body" data-open={footOpen} inert={!footOpen}><div>
         <div className="setting-group">
           <span className="setting-label">Approval</span>
           <GlassTabs key={s.theme} aria-label="Approval mode" value={String(s.mode)} onValueChange={(v) => cmd.setMode(Number(v))}
@@ -282,8 +282,7 @@ export function Sidebar() {
           {/* the switch draws on a canvas, so it takes a literal color, not var(--fill) */}
           <Switch key={s.theme} size="sm" label="Watch clipboard" labelSide="left" checked={s.watch} onChange={cmd.setWatch}
             color={s.theme === 'dark' ? '#5566c4' : '#232c5c'} />
-        </div>
-        </>}
+        </div></div></div>
       </div>
     </aside>
   )
