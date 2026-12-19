@@ -127,10 +127,7 @@ class Api(ScriptTools, ChatWindow, Delivery, ContextCopies, ChatHistory):
     # ---- page lifecycle
     def init(self):
         self._ready.set()
-        mode = self._cfg.get("mode", MODES[0])
-        back = self._cfg.get("back", BACK[0])
-        return {"workspace": self._ws_info(), "mode": MODES.index(mode) if mode in MODES else 0,
-                "back": BACK.index(back) if back in BACK else 0, "flagged": core.POLICIES.index(self._policy()),
+        return {"workspace": self._ws_info(), **self._prefs(),
                 "watch": self._cfg.get("watch", True), "theme": self._theme(),
                 "themePref": self._cfg.get("theme", "system"),
                 "chatRestore": self._cfg.get("chat_restore", True), "todo": self._todo(), "procs": self._proc_list(),
@@ -157,23 +154,49 @@ class Api(ScriptTools, ChatWindow, Delivery, ContextCopies, ChatHistory):
         self._send_procs(force=True)
 
     # ---- settings
-    def set_mode(self, i: int):
-        self._cfg["mode"] = MODES[max(0, min(int(i), 2))]
+    # Approval, Results and Flagged scripts are remembered per workspace (config "workspaces"). A
+    # workspace that has none of its own uses the last one chosen anywhere, so a new folder starts
+    # as the previous one was left.
+    def _ws_key(self) -> str:
+        return os.path.normcase(str(self._ws.root)) if self._ws else ""
+
+    def _pref(self, key: str, default: str) -> str:
+        own = self._cfg.get("workspaces", {}).get(self._ws_key(), {})
+        return own.get(key) or self._cfg.get(key, default)
+
+    def _set_pref(self, key: str, value: str):
+        self._cfg[key] = value
+        if self._ws:
+            self._cfg.setdefault("workspaces", {}).setdefault(self._ws_key(), {})[key] = value
         self._save_cfg()
+
+    def _mode(self) -> str:
+        m = self._pref("mode", MODES[0])
+        return m if m in MODES else MODES[0]
+
+    def _back(self) -> str:
+        b = self._pref("back", BACK[0])
+        return b if b in BACK else BACK[0]
+
+    def _prefs(self) -> dict:
+        """The three per-workspace choices as the page's indexes."""
+        return {"mode": MODES.index(self._mode()), "back": BACK.index(self._back()),
+                "flagged": core.POLICIES.index(self._policy())}
+
+    def set_mode(self, i: int):
+        self._set_pref("mode", MODES[max(0, min(int(i), 2))])
 
     def _policy(self) -> str:
         """What waits for the user among a script's findings: all of them, the ones worth asking about
         (default) or none (the setting "Flagged scripts")."""
-        p = self._cfg.get("flagged", "risky")
+        p = self._pref("flagged", "risky")
         return p if p in core.POLICIES else "risky"
 
     def set_flagged(self, i: int):
-        self._cfg["flagged"] = core.POLICIES[max(0, min(int(i), len(core.POLICIES) - 1))]
-        self._save_cfg()
+        self._set_pref("flagged", core.POLICIES[max(0, min(int(i), len(core.POLICIES) - 1))])
 
     def set_back(self, i: int):
-        self._cfg["back"] = BACK[max(0, min(int(i), 2))]
-        self._save_cfg()
+        self._set_pref("back", BACK[max(0, min(int(i), 2))])
 
     def set_watch(self, on: bool):
         self._cfg["watch"] = bool(on)
@@ -203,6 +226,7 @@ class Api(ScriptTools, ChatWindow, Delivery, ContextCopies, ChatHistory):
             self._status(f"Can't use that folder: {e}", "error")
             return None
         self._save_cfg()
+        self._emit("prefs", self._prefs())
         self._emit("todo", self._todo())
         self._emit("chatinfo", self.current_chat())
         self._send_procs(force=True)
@@ -284,7 +308,7 @@ class Api(ScriptTools, ChatWindow, Delivery, ContextCopies, ChatHistory):
         self._block_offered = False
         items = [describe(self._ws, a, self._settings.powershell, policy=self._policy()) for a in actions]
         self._emit("pending", {"actions": items, "turn": self._peek_turn()})
-        mode = self._cfg.get("mode", MODES[0])
+        mode = self._mode()
         read_only = all(a.kind in core.READ_ONLY for a in actions)
         if core.needs_user(actions):            # questions and plans always wait for the user
             if any(a.kind == "PLAN" for a in actions):
@@ -354,7 +378,7 @@ class Api(ScriptTools, ChatWindow, Delivery, ContextCopies, ChatHistory):
             self._send_procs()
             self._copy(text, f"Turn {turn}", "turn", ok=ok, turn=turn,
                        pictures=[{"name": p.name, "path": str(p)} for p in self._pictures])
-            back = self._cfg.get("back", BACK[0])
+            back = self._back()
             then = {"paste": "Shotgun pastes them into the chat: press Enter there.",
                     "send": "Shotgun sends them to the AI."}.get(back, "Paste them into the AI chat.")
             pics = " Add the picture too (Copy picture)." if self._pictures and back == BACK[0] else ""

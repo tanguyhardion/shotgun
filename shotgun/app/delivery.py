@@ -39,7 +39,7 @@ class Delivery:
         if not (target and self._focus.activate(target)):
             self._attention()
             return
-        back = self._cfg.get("back", BACK[0])
+        back = self._back()
         self._block = (self._block[0], time.monotonic())
         time.sleep(0.15)                           # the chat window settles after taking focus
         # Copying the block moved the keyboard to the chat's copy button: put it back in the message

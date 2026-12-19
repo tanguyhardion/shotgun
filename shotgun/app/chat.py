@@ -172,7 +172,7 @@ class ChatWindow:
     def _chat_reply(self) -> bool:
         """Shotgun's answer, into the chat window's message box (pasted, or pasted and sent, as the
         Results setting says). False if the window is gone, so the answer goes the usual way."""
-        win, back = self._chat, self._cfg.get("back", BACK[0])
+        win, back = self._chat, self._back()
         if win is None:
             return False
         self._block = (self._block[0], time.monotonic())

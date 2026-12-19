@@ -87,6 +87,6 @@ A locked-down work laptop: Microsoft Office is installed, only pip packages can 
 
 The workspace's `SHOTGUN.md` is the AI's project memory: `build_session_header` includes it (capped at `Settings.memory_chars`). It's an ordinary workspace file, changed with EDIT/WRITE.
 
-App settings are stored in `~\.shotgun_app.json`, including where each window was left (`window`, `chat_window`: restored rectangle in real pixels and `max`; ignored when its title bar is off every screen).
+App settings are stored in `~\.shotgun_app.json`. `mode` (Approval), `back` (Results) and `flagged` are per workspace: `workspaces[normcased path]` holds the workspace's own, the top-level key is the last one chosen anywhere (what a workspace with none of its own uses); read them with `Api._mode/_back/_policy`, never from `_cfg` directly. It also holds where each window was left (`window`, `chat_window`: restored rectangle in real pixels and `max`; ignored when its title bar is off every screen).
 
 From before the rename: a workspace's `.sidecar/` is renamed to `.shotgun/` when opened (and stays off limits to file actions if it can't be), and `~\.sidecar_app.json` is read until the new settings file exists.

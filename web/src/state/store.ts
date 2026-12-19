@@ -69,6 +69,8 @@ const handlers: Record<string, (d: never) => void> = {
   procs: (d: Proc[]) => set({ procs: d }),
   chat: (d: Chat) => set({ chat: d }),
   chatinfo: (d: ChatNow | null) => set({ chatNow: d }),
+  // another workspace was chosen: its own Approval, Results and Flagged scripts
+  prefs: (d: { mode: number; back: number; flagged: number }) => set(d),
   need_workspace: () => { if (!state.ws) set({ view: 'setup' }) },
   // a question or a plan is what the user has to deal with first: show it
   pending: (d: { actions: Action[]; turn?: number }) =>

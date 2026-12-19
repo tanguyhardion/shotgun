@@ -442,3 +442,42 @@ class RunAnswersTest(unittest.TestCase):
     def test_skipped_question(self):
         self.assertTrue(self.api.run({"0": "b", "1": None}))
         self.assertEqual([(x.answer, x.skipped) for x in self.ran], [("b", False), (None, True)])
+
+
+class WorkspacePrefsTest(unittest.TestCase):
+    """Approval, Results and Flagged scripts are remembered per workspace."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dirs = []
+        for n in ("a", "b"):
+            d = Path(self._tmp.name) / n
+            d.mkdir()
+            self.dirs.append(core.Workspace(d))
+        a = self.api = app.Api.__new__(app.Api)
+        a._cfg = {}
+        a._ws = self.dirs[0]
+        patch = mock.patch.object(app.api, "save_config")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_each_workspace_keeps_its_own(self):
+        a = self.api
+        a.set_mode(2)
+        a.set_back(1)
+        a.set_flagged(0)
+        a._ws = self.dirs[1]
+        a.set_mode(1)
+        self.assertEqual(a._prefs()["mode"], 1)
+        a._ws = self.dirs[0]
+        self.assertEqual(a._prefs(), {"mode": 2, "back": 1, "flagged": 0})
+
+    def test_a_new_workspace_starts_with_the_last_choice(self):
+        a = self.api
+        a.set_mode(2)
+        a._ws = self.dirs[1]
+        self.assertEqual(a._prefs()["mode"], 2)
+        a.set_mode(0)
+        a._ws = self.dirs[0]
+        self.assertEqual(a._prefs()["mode"], 2)     # its own is kept
