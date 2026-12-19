@@ -176,7 +176,11 @@ class ChatWindow:
         if win is None:
             return False
         self._block = (self._block[0], time.monotonic())
-        self._show_chat()
+        if self._focus.wait_idle():
+            self._show_chat()
+        elif back == BACK[0]:
+            self._status("Results are on the clipboard. You were typing, so the chat window stayed where it was: "
+                         "click it and press Ctrl+V.", "idle")
         missed = 0
         for p in (self._pictures if back != BACK[0] else []):    # pictures first, as their own pastes
             try:

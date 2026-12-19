@@ -44,6 +44,7 @@ class Api(ScriptTools, DataTools, ChatWindow, Delivery, ContextCopies, ChatHisto
         self._focus = Focus()
         self._hwnd = 0              # Shotgun's own window, set once it's shown
         self._return_to = 0         # the window a block was copied from (the AI chat), to go back to
+        self._return_title = ""     # its title then: the browser's tab, so results never go into another one
         self._composer = Composer()  # that chat's message box, to paste into
         self._block = (None, 0.0)   # the last block loaded, and when its answer went back
         self._block_offered = False # that block came from the chat window's watch (a message of its own)
@@ -268,6 +269,7 @@ class Api(ScriptTools, DataTools, ChatWindow, Delivery, ContextCopies, ChatHisto
             return
         self._via_chat = False
         self._return_to = fg if fg and fg != self._hwnd else 0
+        self._return_title = self._focus.title(self._return_to) if self._return_to else ""
         if self._return_to:
             self._composer.prefetch(self._return_to)
         self._load_block(text)

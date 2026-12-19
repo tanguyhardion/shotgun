@@ -551,3 +551,90 @@ class VersionTest(unittest.TestCase):
              mock.patch.object(app.Api, "_theme", return_value="light"), \
              mock.patch.object(app.Api, "_proc_list", return_value=[]):
             self.assertEqual(a.init()["version"], shotgun.__version__)
+
+
+class FakeFocus:
+    """Windows' focus, as a script: whose tab is showing, whether the user is typing, what was typed."""
+
+    def __init__(self, title="Chat - Chrome", calm=True):
+        self.shown, self.calm, self.typed, self.activated = title, calm, [], []
+
+    def title(self, hwnd): return self.shown
+    def wait_idle(self, *a, **k): return self.calm
+    def activate(self, hwnd): self.activated.append(hwnd); return True
+    def current(self): return 7
+    def keys(self, *combos, pause=0.25): self.typed.append((combos, pause))
+
+
+class HandBackToTheBrowserTest(unittest.TestCase):
+    """Results going back to the chat in the user's own browser: never into another tab, never over their
+    typing, and not before a big paste has gone in."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        a = self.api = app.Api.__new__(app.Api)
+        a._ws = core.Workspace(Path(self._tmp.name))
+        a._cfg = {"back": "send"}
+        a._via_chat, a._return_to, a._return_title, a._pictures = False, 7, "Chat - Chrome", []
+        a._block, a._out = (None, 0.0), "result"
+        a._focus = self.focus = FakeFocus()
+        a._composer = mock.Mock(focus=mock.Mock(return_value=True))
+        a._status, a._beep, a._attention, a._paste_pictures = mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock(return_value=False)
+
+    def run_back(self):
+        with mock.patch.object(delivery.time, "sleep"):
+            self.api._hand_back()
+
+    def test_the_same_tab_gets_the_results(self):
+        self.run_back()
+        self.assertEqual(len(self.focus.typed), 2)                 # Ctrl+V, then Enter
+
+    def test_an_unread_count_in_the_title_is_still_the_same_tab(self):
+        self.focus.shown = "(2) Chat - Chrome"
+        self.run_back()
+        self.assertEqual(len(self.focus.typed), 2)
+
+    def test_another_tab_gets_nothing(self):
+        self.focus.shown = "Inbox - Mail - Chrome"
+        self.run_back()
+        self.assertEqual(self.focus.typed, [])
+        self.assertIn("another tab", self.api._status.call_args.args[0])
+        self.api._composer.focus.assert_not_called()
+
+    def test_a_big_result_gets_longer_before_enter(self):
+        self.api._out = "x" * 40_000
+        self.run_back()
+        (paste, pause), (enter, _) = self.focus.typed
+        self.assertEqual(paste, ((0x11, 0x56),))
+        self.assertGreaterEqual(pause, 2.2)
+        self.assertEqual(enter, ((0x0D,),))
+        self.focus.typed.clear()
+        self.api._out, self.api._return_to, self.api._return_title = "short", 7, "Chat - Chrome"
+        self.run_back()
+        self.assertLess(self.focus.typed[0][1], 0.3)
+
+    def test_nothing_is_done_while_the_user_is_typing(self):
+        self.focus.calm = False
+        self.run_back()
+        self.assertEqual(self.focus.activated, [])
+        self.assertEqual(self.focus.typed, [])
+        self.assertIn("typing", self.api._status.call_args.args[0])
+
+    def test_same_tab_comparison(self):
+        self.assertTrue(delivery.same_tab("Chat", "(3) chat "))
+        self.assertTrue(delivery.same_tab("Chat", "● Chat"))
+        self.assertFalse(delivery.same_tab("Chat", "Mail"))
+
+
+class AttentionTest(unittest.TestCase):
+    def test_a_block_to_review_doesnt_take_the_keyboard_from_typing(self):
+        a = app.Api.__new__(app.Api)
+        a._window, a._hwnd, a._beep = mock.Mock(), 5, mock.Mock()
+        a._focus = FakeFocus(calm=False)
+        with mock.patch.object(delivery.threading, "Timer"):
+            a._attention()
+        self.assertEqual(a._focus.activated, [])
+        a._focus.calm = True
+        a._attention()
+        self.assertEqual(a._focus.activated, [5])
