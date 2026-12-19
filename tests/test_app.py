@@ -141,6 +141,25 @@ class ChatWindowTest(unittest.TestCase):
         self.assertTrue(self.api._cfg["chat_open"])
         self.assertIn("error", self.api.open_chat("https:// nope"))
 
+    def test_new_chat_opens_the_chat_window_when_closed(self):
+        a = self.api
+        a._need_ws, a._new_chat, a._status, a._emit = (mock.MagicMock(return_value=True), mock.MagicMock(),
+                                                       mock.MagicMock(), mock.MagicMock())
+        a._show_chat = mock.MagicMock()
+        a.copy_session = mock.MagicMock()
+        a._cfg["chat_url"] = "https://chat.example.com/new"
+        a.new_chat()                                    # closed: opened on the start page
+        self.assertEqual(a._chat.url, "https://chat.example.com/new")
+        a._new_chat.assert_called_once()
+        a.copy_session.assert_not_called()
+        a._chat.url = "https://chat.example.com/c/old"
+        a.new_chat()                                    # open: back to the start page, brought forward
+        self.assertEqual(a._chat.url, "https://chat.example.com/new")
+        a._show_chat.assert_called()
+        a._chat, a._cfg["chat_url"] = None, ""
+        a.new_chat()                                    # no address: the session is copied
+        a.copy_session.assert_called_once()
+
     def test_settings_change_the_address_of_an_open_chat(self):
         self.api._emit = mock.MagicMock()
         self.assertIn("error", self.api.set_chat_url("  "))
