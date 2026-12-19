@@ -87,6 +87,11 @@
   .pill-sep { color: var(--ink-3); }
   .state-pill.risky .pill-sep { color: inherit; opacity: .6; }
   .side-section { padding: 16px 16px 14px; }
+  /* A row that slides open and shut (grid rows 0fr to 1fr) instead of popping in. */
+  .reveal { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .26s ease, opacity .2s ease; }
+  .reveal[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+  .reveal > div { overflow: hidden; min-height: 0; }
+  .reveal > div > div { padding-top: 8px; }
   .side-section + .side-section { border-top: 1px solid var(--line); }
   .side-section.todo-section { flex: 0 1 auto; min-height: 150px; display: flex; flex-direction: column; }
   .side-section.grow { flex: 1; min-height: 92px; display: flex; flex-direction: column; padding-bottom: 6px; }
@@ -421,6 +426,7 @@
   /* the glass draws no shadow of its own here: this one stands the pane off the page */
   .tooltip-shadow { position: absolute; inset: 0; z-index: -2; border-radius: inherit; box-shadow: 0 8px 24px rgb(0 0 0 / .12); pointer-events: none; }
   @media (prefers-reduced-motion: reduce) { .tooltip { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .reveal { transition: none; } }
 }
 
 /* the theme change: a cross-fade (see store.ts) */

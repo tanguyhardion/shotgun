@@ -126,12 +126,16 @@ export function Sidebar() {
                 icon={<Icon name="plus" />} iconPosition="start">
                 New chat
               </GlassButton>
-              {s.chat.open && (
-                <GlassButton size="md" className="w-full mt-2" disabled={off} onClick={() => void cmd.openChat()}
-                  title="Bring the chat window forward" icon={<Icon name="open" />} iconPosition="start">
-                  Show chat
-                </GlassButton>
-              )}
+              <div className="reveal" data-open={s.chat.open} inert={!s.chat.open}>
+                <div>
+                  <div>
+                    <GlassButton size="md" className="w-full" disabled={off} onClick={() => void cmd.openChat()}
+                      title="Bring the chat window forward" icon={<Icon name="open" />} iconPosition="start">
+                      Show chat
+                    </GlassButton>
+                  </div>
+                </div>
+              </div>
             </section>
 
             <section className="side-section">
