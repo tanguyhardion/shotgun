@@ -174,12 +174,20 @@ function ToolPicker({ title, note, auto, options, custom, onPick, onOther }: {
   )
 }
 
-const LIMIT_ROWS: { name: string; label: string; unit: string; note: string }[] = [
-  { name: 'max_output_chars', label: 'Output per action', unit: 'characters',
+// Text limits are kept in characters; the page can show them as tokens (about 4 characters each, English text).
+const CHARS_PER_TOKEN = 4
+type TextUnit = 'tokens' | 'characters'
+const TEXT_UNITS: { value: TextUnit; label: string }[] = [
+  { value: 'tokens', label: 'Tokens' },
+  { value: 'characters', label: 'Characters' },
+]
+
+const LIMIT_ROWS: { name: string; label: string; unit: string; note: string; text?: boolean }[] = [
+  { name: 'max_output_chars', label: 'Output per action', unit: 'characters', text: true,
     note: 'A longer output is cut to its start and end; the whole text stays on disk and the AI can READ the rest.' },
-  { name: 'max_total_chars', label: 'Whole results message', unit: 'characters',
+  { name: 'max_total_chars', label: 'Whole results message', unit: 'characters', text: true,
     note: 'What goes back into the chat. Keep it within what your chat site takes in a message.' },
-  { name: 'memory_chars', label: 'Project memory', unit: 'characters',
+  { name: 'memory_chars', label: 'Project memory', unit: 'characters', text: true,
     note: "How much of the workspace's SHOTGUN.md goes in the session message." },
   { name: 'default_timeout', label: 'Script time limit', unit: 'seconds',
     note: 'For a script that names none. A script over it is stopped.' },
@@ -192,16 +200,31 @@ const LIMIT_ROWS: { name: string; label: string; unit: string; note: string }[] 
 
 /** One number to edit, saved on Enter or when the box is left. */
 function LimitsList() {
+  const s = useStore()
   const [limits, setLimits] = useState<Limits | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const [unit, setUnit] = useState<TextUnit>(() => (localStorage.getItem('shotgun.textUnit') === 'characters' ? 'characters' : 'tokens'))
   useEffect(() => { void cmd.limits().then(setLimits) }, [])
   if (!limits) return null
+  const tokens = unit === 'tokens'
+  const rowOf = (name: string) => LIMIT_ROWS.find((r) => r.name === name)
+  const inTokens = (name: string) => tokens && !!rowOf(name)?.text
+  const shown = (name: string, chars: number) => (inTokens(name) ? Math.round(chars / CHARS_PER_TOKEN) : chars)
   const show = (n: number) => n.toLocaleString('en-US')
+  const pick = (u: TextUnit) => { localStorage.setItem('shotgun.textUnit', u); setUnit(u); setDrafts({}); setErrors({}) }
   const commit = async (name: string) => {
     const draft = drafts[name]
-    if (draft === undefined || draft === show(limits[name].value)) return
-    const res = await cmd.setLimit(name, draft)
+    if (draft === undefined || draft === show(shown(name, limits[name].value))) return
+    let sent = draft
+    if (inTokens(name)) {
+      const n = Number(draft.replace(/[,\s]/g, ''))
+      const lo = Math.ceil(limits[name].min / CHARS_PER_TOKEN), hi = Math.floor(limits[name].max / CHARS_PER_TOKEN)
+      if (!Number.isInteger(n)) { setErrors({ ...errors, [name]: 'Enter a whole number.' }); return }
+      if (n < lo || n > hi) { setErrors({ ...errors, [name]: `Between ${show(lo)} and ${show(hi)}.` }); return }
+      sent = String(n * CHARS_PER_TOKEN)
+    }
+    const res = await cmd.setLimit(name, sent)
     const error = (res as { error?: unknown }).error
     if (typeof error === 'string') {
       setErrors({ ...errors, [name]: error })
@@ -210,12 +233,20 @@ function LimitsList() {
     const next = res as Limits
     setLimits(next)
     setErrors({ ...errors, [name]: '' })
-    setDrafts({ ...drafts, [name]: show(next[name].value) })
+    setDrafts({ ...drafts, [name]: show(shown(name, next[name].value)) })
   }
   const changed = Object.values(limits).some((l) => l.value !== l.default)
   return (
     <div className="limits">
       <span className="tool-title">Limits</span>
+      <GlassTabs
+        key={s.theme}
+        aria-label="Show text limits as tokens or characters"
+        value={unit}
+        onValueChange={(v) => pick(v as TextUnit)}
+        options={TEXT_UNITS.map((t) => ({ value: t.value, label: <span className="seg-label">{t.label}</span> }))}
+      />
+      <span className="settings-note">Text limits are counted in tokens (about {CHARS_PER_TOKEN} characters each) or in characters; either way Shotgun keeps characters.</span>
       {LIMIT_ROWS.map((r) => {
         const l = limits[r.name]
         return (
@@ -225,17 +256,17 @@ function LimitsList() {
               <span className="limit-field">
                 <input
                   type="text" inputMode="numeric" spellCheck={false} aria-invalid={errors[r.name] ? true : undefined}
-                  value={drafts[r.name] ?? show(l.value)}
+                  value={drafts[r.name] ?? show(shown(r.name, l.value))}
                   onChange={(e) => { setDrafts({ ...drafts, [r.name]: e.target.value }); setErrors({ ...errors, [r.name]: '' }) }}
                   onBlur={() => void commit(r.name)}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void commit(r.name) } }}
                 />
-                <span className="limit-unit">{r.unit}</span>
+                <span className="limit-unit">{inTokens(r.name) ? 'tokens' : r.unit}</span>
               </span>
             </label>
             {errors[r.name]
               ? <span className="settings-note bad" role="alert">{errors[r.name]}</span>
-              : <span className="settings-note">{r.note}{l.value !== l.default && ` Default: ${show(l.default)}.`}</span>}
+              : <span className="settings-note">{r.note}{l.value !== l.default && ` Default: ${show(shown(r.name, l.default))}.`}</span>}
           </div>
         )
       })}
