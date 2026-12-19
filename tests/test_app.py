@@ -111,7 +111,7 @@ class FakeWindow:
         return "pasted"
 
 
-class ChatWindowTest(unittest.TestCase):
+class ChatBase(unittest.TestCase):
     """The chat window's bridge, without a window: Api built by hand (its Win32 parts left out)."""
 
     def setUp(self):
@@ -133,6 +133,8 @@ class ChatWindowTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+
+class ChatWindowTest(ChatBase):
     def test_open_needs_and_normalizes_address(self):
         self.assertTrue(self.api.open_chat()["need_url"])
         info = self.api.open_chat("chat.example.com/c/new")
@@ -638,3 +640,46 @@ class AttentionTest(unittest.TestCase):
         a._focus.calm = True
         a._attention()
         self.assertEqual(a._focus.activated, [5])
+
+
+class SoundAndForwardTest(unittest.TestCase):
+    """Two Settings switches: the beep, and the chat window coming forward when results are sent."""
+
+    def api(self, **cfg):
+        a = app.Api.__new__(app.Api)
+        a._cfg = dict(cfg)
+        return a
+
+    def test_the_beep_can_be_turned_off(self):
+        fake = mock.Mock()
+        with mock.patch.dict(sys.modules, {"winsound": fake}):
+            self.api(sound=False)._beep()
+            fake.MessageBeep.assert_not_called()
+            self.api()._beep()                                  # on unless turned off
+            fake.MessageBeep.assert_called_once()
+
+    def test_init_reports_both(self):
+        a = self.api()
+        a._set_cfg = lambda k, v: a._cfg.__setitem__(k, v)
+        a.set_sound(False)
+        a.set_chat_forward(False)
+        self.assertEqual((a._cfg["sound"], a._cfg["chat_forward"]), (False, False))
+
+
+class ChatForwardTest(ChatBase):
+    def go(self, back, forward):
+        self.api.open_chat("https://chat.example.com")
+        self.api._cfg.update(back=back, chat_forward=forward)
+        self.api._via_chat, self.api._out = True, "### SHOTGUN RESULTS\nok"
+        self.api._focus.wait_idle.return_value = True
+        self.api._show_chat = mock.MagicMock()
+        self.api._hand_back()
+        return self.api._show_chat.called
+
+    def test_send_leaves_the_window_when_asked(self):
+        self.assertFalse(self.go("send", False))
+        self.assertTrue(self.go("send", True))
+
+    def test_copy_and_paste_always_bring_it_forward(self):
+        self.assertTrue(self.go("copy", False))
+        self.assertTrue(self.go("paste", False))

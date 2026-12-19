@@ -66,6 +66,15 @@ class ChatWindow:
         """Whether the chat window opens again at startup when it was open when Shotgun closed."""
         self._set_cfg("chat_restore", bool(on))
 
+    def set_chat_forward(self, on: bool):
+        """Whether the chat window comes forward when results go back to it on their own (Results = Send).
+        With Copy or Paste it always does: the user has something to do there."""
+        self._set_cfg("chat_forward", bool(on))
+
+    def set_sound(self, on: bool):
+        """Whether Shotgun beeps when something needs the user or results go back."""
+        self._set_cfg("sound", bool(on))
+
     def open_chat(self, url: str = ""):
         """Open the chat site in Shotgun's own window (or bring it forward). Without an address
         saved or given, answers {"need_url": True}."""
@@ -176,9 +185,10 @@ class ChatWindow:
         if win is None:
             return False
         self._block = (self._block[0], time.monotonic())
-        if self._focus.wait_idle():
+        forward = back != "send" or self._cfg.get("chat_forward", True)
+        if forward and self._focus.wait_idle():
             self._show_chat()
-        elif back == BACK[0]:
+        elif forward and back == BACK[0]:
             self._status("Results are on the clipboard. You were typing, so the chat window stayed where it was: "
                          "click it and press Ctrl+V.", "idle")
         missed = 0

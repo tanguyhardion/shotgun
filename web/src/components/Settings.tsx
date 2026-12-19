@@ -71,6 +71,11 @@ function Body() {
             checked={s.chatRestore} onChange={cmd.setChatRestore} color={s.theme === 'dark' ? '#5566c4' : '#232c5c'} />
         </div>
         <span className="settings-note">Only if it was open when you closed Shotgun.</span>
+        <div className="settings-row">
+          <Switch key={s.theme} size="sm" label="Bring the chat window forward when results are sent" labelSide="left"
+            checked={s.chatForward} onChange={cmd.setChatForward} color={s.theme === 'dark' ? '#5566c4' : '#232c5c'} />
+        </div>
+        <span className="settings-note">Applies when Results is Send. With Copy or Paste it always comes forward, since you have something to do there.</span>
       </section>
 
       <section className="settings-group">
@@ -84,6 +89,14 @@ function Body() {
           options={THEMES.map((t) => ({ value: t.value, label: <span className="seg-label">{t.label}</span> }))}
         />
         <span className="settings-note">System follows the Windows setting as Shotgun starts.</span>
+      </section>
+
+      <section className="settings-group">
+        <h3>Sound</h3>
+        <div className="settings-row">
+          <Switch key={s.theme} size="sm" label="Beep when something needs you or results go back" labelSide="left"
+            checked={s.sound} onChange={cmd.setSound} color={s.theme === 'dark' ? '#5566c4' : '#232c5c'} />
+        </div>
       </section>
 
       <DataSection />

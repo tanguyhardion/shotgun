@@ -111,8 +111,9 @@ class Api(ScriptTools, DataTools, ChatWindow, Delivery, ContextCopies, ChatHisto
         self._emit("output", {"title": title, "kind": kind, "ok": ok, "turn": turn, "text": text,
                               "time": time.strftime("%H:%M"), "pictures": pictures or []})
 
-    @staticmethod
-    def _beep():
+    def _beep(self):
+        if not self._cfg.get("sound", True):
+            return
         try:
             import winsound
             winsound.MessageBeep()
@@ -132,7 +133,8 @@ class Api(ScriptTools, DataTools, ChatWindow, Delivery, ContextCopies, ChatHisto
         return {"version": __version__, "workspace": self._ws_info(), **self._prefs(),
                 "watch": self._cfg.get("watch", True), "theme": self._theme(),
                 "themePref": self._cfg.get("theme", "system"),
-                "chatRestore": self._cfg.get("chat_restore", True), "todo": self._todo(), "procs": self._proc_list(),
+                "chatRestore": self._cfg.get("chat_restore", True), "chatForward": self._cfg.get("chat_forward", True),
+                "sound": self._cfg.get("sound", True), "todo": self._todo(), "procs": self._proc_list(),
                 "chat": self._chat_info(), "chatNow": self.current_chat()}
 
     def _todo(self):
