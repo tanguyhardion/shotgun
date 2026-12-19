@@ -238,15 +238,20 @@ function LimitsList() {
   const changed = Object.values(limits).some((l) => l.value !== l.default)
   return (
     <div className="limits">
-      <span className="tool-title">Limits</span>
-      <GlassTabs
-        key={s.theme}
-        aria-label="Show text limits as tokens or characters"
-        value={unit}
-        onValueChange={(v) => pick(v as TextUnit)}
-        options={TEXT_UNITS.map((t) => ({ value: t.value, label: <span className="seg-label">{t.label}</span> }))}
-      />
-      <span className="settings-note">Text limits are counted in tokens (about {CHARS_PER_TOKEN} characters each) or in characters; either way Shotgun keeps characters.</span>
+      <div className="limits-head">
+        <span className="tool-title">Limits</span>
+        <span title={`Tokens are about ${CHARS_PER_TOKEN} characters each. Shotgun keeps characters either way.`}>
+        <GlassTabs
+          key={s.theme}
+          size="sm"
+          className="unit-toggle !gap-0.5 !p-0.5 [&_button]:!h-5 [&_button]:!px-2 [&_button]:!text-[11px]"
+          aria-label="Show text limits as tokens or characters"
+          value={unit}
+          onValueChange={(v) => pick(v as TextUnit)}
+          options={TEXT_UNITS.map((t) => ({ value: t.value, label: <span className="seg-label">{t.label}</span> }))}
+        />
+        </span>
+      </div>
       {LIMIT_ROWS.map((r) => {
         const l = limits[r.name]
         return (
