@@ -160,7 +160,7 @@ class ChatWindow:
         except Exception:
             return ""
         self._new_chat(core.short_name(first), "message")      # named after the user's first message
-        self._copy(text, "Session", "prompt", clip=False)
+        self._copy(text, "Session", "session", clip=False)     # into the message, not the clipboard
         self._status("New chat: the session message went in front of your first message.", "ok")
         return text
 

@@ -258,11 +258,14 @@ class ChatWindowTest(ChatBase):
         self.api._chat.url = "https://login.example.org/"
         self.assertEqual(self.api._chat_session(), "")             # not the chat site
         self.api._chat.url = "https://chat.example.com/c/new"
+        self.api._emit = mock.MagicMock()
         with mock.patch("shotgun.core.session.cached_environment", return_value="Windows"):
             text = chat.ChatBridge(self.api).session()
         self.assertTrue(text.startswith(core.MARKER + " SESSION"))
         self.assertIn(str(root), text)
         self.api._clip.set.assert_not_called()                     # straight into the chat, not the clipboard
+        out = [c.args[1] for c in self.api._emit.call_args_list if c.args[0] == "output"]
+        self.assertEqual([o["kind"] for o in out], ["session"])    # not "prompt": the page would say "copied"
         self.assertEqual(self.api._ws._state().get("chat_start"), self.api._ws._state().get("turn", 0))
 
     def test_first_message_names_the_chat_and_rename_search(self):
@@ -444,6 +447,36 @@ class RunAnswersTest(unittest.TestCase):
     def test_skipped_question(self):
         self.assertTrue(self.api.run({"0": "b", "1": None}))
         self.assertEqual([(x.answer, x.skipped) for x in self.ran], [("b", False), (None, True)])
+
+
+class MalformedTest(unittest.TestCase):
+    """An AI stuck on a malformed block would loop on its own with Send: past a few in a row, the
+    error stays on the clipboard for the user instead of going back."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        a = self.api = app.Api.__new__(app.Api)
+        a._ws, a._settings, a._cfg, a._lock = core.Workspace(Path(self.tmp.name)), core.Settings(), {}, mock.MagicMock()
+        a._malformed, a._pending, a._via_chat, a._return_to, a._return_title = 0, None, True, 0, ""
+        a._status = a._emit = mock.MagicMock()
+        a._copy, a._hand_back, a._attention = mock.MagicMock(), mock.MagicMock(), mock.MagicMock()
+
+    def test_stops_handing_back_after_a_few_in_a_row(self):
+        bad = "@@ACTIONS\nLIST .\n@@DONE"
+        for _ in range(config.MALFORMED_MAX - 1):
+            self.api._load_block(bad)
+        self.assertEqual(self.api._hand_back.call_count, config.MALFORMED_MAX - 1)
+        self.api._load_block(bad)
+        self.assertEqual(self.api._hand_back.call_count, config.MALFORMED_MAX - 1)   # not sent back this time
+        self.api._attention.assert_called_once()
+        self.assertFalse(self.api._via_chat)
+        self.assertEqual(self.api._copy.call_args.args[2], "error")    # still on the clipboard
+        # a good block starts the count again
+        with mock.patch.object(self.api, "_mode", return_value=config.MODES[0], create=True), \
+                mock.patch.object(self.api, "_policy", return_value="risky", create=True):
+            self.api._load_block('@@ACTIONS\n@@LIST path="."\n@@DONE')
+        self.assertEqual(self.api._malformed, 0)
 
 
 class WorkspacePrefsTest(unittest.TestCase):

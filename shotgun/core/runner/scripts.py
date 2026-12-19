@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import codecs
+import filecmp
 import os
 import re
 from pathlib import Path
@@ -19,6 +20,7 @@ from .base import int_attr
 
 class ScriptActions:
     def _script(self, a, rec, cmd, ext):
+        known = set(rec.outside)
         note = "\n".join(filter(None, [rec.before_script(self.s.snapshot_limit_mb), self._backup_outside(a, rec)]))
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
         if truthy(a.attrs.get("background", "false")):
@@ -46,7 +48,29 @@ class ScriptActions:
         changes = [f"{k}: {', '.join(v[:30])}" + (f" (+{len(v) - 30} more)" if len(v) > 30 else "")
                    for k, v in (("created", created), ("modified", modified), ("deleted", deleted)) if v]
         parts.append("workspace changes: " + ("; ".join(changes) if changes else "none"))
+        out_changed = self._outside_changes(rec, known)
+        if out_changed:
+            parts.append("outside the workspace: " + "; ".join(out_changed) + " (backed up: Undo last turn restores them)")
         return code == 0 and not timed_out, "\n".join(parts)
+
+    @staticmethod
+    def _outside_changes(rec, known) -> list[str]:
+        """The files outside the workspace backed up for this script that it changed or deleted
+        (TurnRecord.save_outside), so the results don't read as if nothing changed there."""
+        found = []
+        for key, bak in rec.outside.items():
+            if key in known:
+                continue
+            if not Path(key).exists():
+                found.append(f"deleted {key}")
+            else:
+                try:
+                    same = filecmp.cmp(key, bak, shallow=False)
+                except OSError:
+                    same = False
+                if not same:
+                    found.append(f"changed {key}")
+        return found[:20]
 
     ACTIVE_DOC = re.compile(r"(?i)\bActive(Workbook|Document|Presentation|Sheet|Window)\b")
 

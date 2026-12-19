@@ -31,8 +31,10 @@ class OutsideBackupTest(unittest.TestCase):
         return text
 
     def test_a_script_that_writes_outside_can_be_undone(self):
-        self.run_py(f"open({str(self.target)!r}, 'w').write('changed')")
+        text = self.run_py(f"open({str(self.target)!r}, 'w').write('changed')")
         self.assertEqual(self.target.read_text("utf-8"), "changed")
+        # the results say so: "workspace changes: none" alone reads as if nothing changed
+        self.assertIn(f"outside the workspace: changed {self.target}", text)
         turn, restored, removed, blocked = core.undo_last(self.ws)
         self.assertEqual(self.target.read_text("utf-8"), "original")
         self.assertIn(str(self.target), restored)
@@ -46,7 +48,8 @@ class OutsideBackupTest(unittest.TestCase):
         self.assertFalse(list((self.ws.meta / "snapshots").glob("turn*/outside/*")))
 
     def test_a_script_that_changes_nothing_leaves_no_backup(self):
-        self.run_py(f"open({str(self.target)!r}, 'w').write('original')")
+        text = self.run_py(f"open({str(self.target)!r}, 'w').write('original')")
+        self.assertNotIn("outside the workspace:", text)
         self.assertFalse(list((self.ws.meta / "snapshots").glob("turn*/outside/*")))
 
     def test_a_locked_file_is_kept_for_the_user_and_reported(self):

@@ -17,10 +17,11 @@ MODES = ["Ask every turn", "Auto-run read-only turns", "Auto-run everything"]   
 BACK = ["copy", "paste", "send"]    # what happens to results in the chat: nothing, Ctrl+V, Ctrl+V then Enter
 BG = {"dark": "#08090A", "light": "#FBFBFC"}    # window background before the page paints
 PICTURES_PER_TURN = 10     # the chat site accepts at most 10 attachments per message
+MALFORMED_MAX = 3         # malformed blocks in a row before their error stops going back on its own
 PICTURE_MAX = 15_000_000   # bytes: bigger pictures are left for the user to upload
 MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 __all__ = ["UI", "ICON", "CHAT_JS", "TEMPLATE", "WEBVIEW_DATA", "CONFIG", "OLD_CONFIG", "MODES", "BACK", "BG",
-           "PICTURE_MAX", "PICTURES_PER_TURN", "MIME", "load_config", "save_config"]
+           "MALFORMED_MAX", "PICTURE_MAX", "PICTURES_PER_TURN", "MIME", "load_config", "save_config"]
 
 
 def load_config() -> dict:

@@ -83,7 +83,8 @@ const handlers: Record<string, (d: never) => void> = {
     if (state.pending && d.i != null && d.i >= 0) set({ at: d.i, sel: Math.min(d.i, state.pending.actions.length - 1) })
   },
   output: (o: Output) => {
-    const setup: Record<string, string> = { instructions: 'Agent instructions copied', prompt: 'Session copied', handoff: 'Hand-off copied' }
+    // session: the chat window put the session in front of the first message; nothing was copied
+    const setup: Record<string, string> = { instructions: 'Agent instructions copied', prompt: 'Session copied', handoff: 'Hand-off copied', session: 'Session added to your first message' }
     if (o.kind in setup || o.kind === 'context') {   // setup copies aren't part of the chat's activity
       toast(setup[o.kind] || o.title + ' copied')
       return

@@ -16,7 +16,7 @@ from pathlib import Path
 from .. import __version__, core
 from .chat import ChatWindow
 from .clipboard import Clipboard, digest
-from .config import BACK, MODES, load_config, save_config
+from .config import BACK, MALFORMED_MAX, MODES, load_config, save_config
 from .context import ContextCopies
 from .data import DataTools
 from .delivery import Delivery
@@ -48,6 +48,7 @@ class Api(ScriptTools, DataTools, ChatWindow, Delivery, ContextCopies, ChatHisto
         self._composer = Composer()  # that chat's message box, to paste into
         self._block = (None, 0.0)   # the last block loaded, and when its answer went back
         self._block_offered = False # that block came from the chat window's watch (a message of its own)
+        self._malformed = 0         # malformed blocks in a row: past MALFORMED_MAX, the error waits for the user
         self._webview = None        # the pywebview module, set by main()
         self._chat = None           # the chat window (open_chat), while it's open
         self._chat_hwnd = 0
@@ -300,6 +301,14 @@ class Api(ScriptTools, DataTools, ChatWindow, Delivery, ContextCopies, ChatHisto
             actions = core.parse(text)
         except core.ParseError as e:
             self._copy(core.parse_error_message(e), "The block was malformed", "error", ok=False)
+            self._malformed += 1
+            if self._malformed >= MALFORMED_MAX:
+                # an AI stuck on the same mistake would loop on its own (Send), a chat message each time
+                self._via_chat, self._return_to, self._return_title = False, 0, ""
+                self._status(f"The AI sent {self._malformed} malformed blocks in a row, so Shotgun stopped sending the "
+                             "error back on its own: check the chat. The message for the AI is on the clipboard.", "error")
+                self._attention()
+                return
             self._status("The block was malformed: a message for the AI is on the clipboard. Paste it into the chat.",
                          "error")
             self._hand_back()
@@ -307,6 +316,7 @@ class Api(ScriptTools, DataTools, ChatWindow, Delivery, ContextCopies, ChatHisto
         if actions is None:
             self._status("No actions found in that text.", "idle")
             return
+        self._malformed = 0
         with self._lock:
             self._pending = actions
         self._block = (digest(text.strip()), 0.0)
