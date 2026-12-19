@@ -3,8 +3,9 @@ the network, the registry, deletes, and anything that can't be checked. A flagge
 its own (see the approval modes) unless the "flagged scripts" setting says otherwise.
 
 Each finding has a level: a notice (reversible or ordinary: opening a document, deleting inside the
-workspace), something to ask about (can't be checked, leaves the workspace) or serious (network,
-registry, running code built at run time, ending processes). The setting decides which levels wait.
+workspace), something to ask about (can't be checked, reads outside the workspace), serious (network,
+registry, running code built at run time, ending processes) or a write (changes, or might change,
+something outside the workspace). The setting decides which levels wait; a write waits whatever it is.
 
 The script is read, never run. That catches mistakes and careless scripts, not one written to get past
 the check (a path can be built from pieces at run time), so it is a safety net, not a sandbox. Both
@@ -23,8 +24,10 @@ from .constants import SHOTGUN_DIR, Settings
 from .protocol import Action
 
 MAX_FLAGS = 10
-NOTICE, ASK, SERIOUS = "notice", "ask", "serious"
-POLICIES = ("all", "risky", "never")        # what waits: every finding / asks and serious / nothing
+NOTICE, ASK, SERIOUS, WRITE = "notice", "ask", "serious", "write"
+POLICIES = ("all", "risky", "never")        # what waits: every finding / all but notices / only writes outside the workspace
+OUTSIDE = "a path outside the workspace"
+OUTSIDE_READ = "reads a path outside the workspace"
 OPENS = "opens a file or program"
 NETWORK, REGISTRY, DELETES, PROCESS = "uses the network", "uses the registry", "deletes files", "ends a process"
 ENVIRONMENT = "reads environment variables, which point outside the workspace"
@@ -37,13 +40,19 @@ OPEN_APPS = {"powerpnt", "winword", "excel", "notepad", "explorer", "mspaint", "
 
 
 def level_of(why: str) -> str:
-    return (NOTICE if any(t in why for t in NOTICE_TEXT) else
-            SERIOUS if any(t in why for t in SERIOUS_TEXT) else ASK)
+    if any(t in why for t in NOTICE_TEXT):
+        return NOTICE
+    if why.startswith(OUTSIDE_READ):
+        return ASK
+    if "outside the workspace" in why or "above the workspace" in why:
+        return WRITE            # outside paths not shown to be only read, the home folder, links...
+    return SERIOUS if any(t in why for t in SERIOUS_TEXT) else ASK
 
 
 def waits(level: str, policy: str) -> bool:
-    """Whether a finding of this level keeps the script from running on its own."""
-    return policy == "all" or (policy == "risky" and level != NOTICE)
+    """Whether a finding of this level keeps the script from running on its own. Never ask lets
+    everything run except what writes outside the workspace."""
+    return policy == "all" or (policy == "risky" and level != NOTICE) or level == WRITE
 
 
 def opens_ok(target: str) -> bool:
@@ -70,24 +79,26 @@ class _Found:
     def add(self, line: int, why: str):
         self.items[why] = min(line, self.items.get(why, line))
 
-    def path(self, line: int, s: str):
-        """Flags a string that, used as a path, leaves the workspace."""
+    def path(self, line: int, s: str, read=None):
+        """Flags a string that, used as a path, leaves the workspace. `read` says (when asked) whether
+        everything done with it only reads: that is a question for the user, not a write."""
         s = s.strip()
         if not s or len(s) > 300 or "\n" in s:
             return
-        outside = f"a path outside the workspace: {s[:90]}"
+        def outside():
+            self.add(line, f"{OUTSIDE_READ if read and read() else OUTSIDE}: {s[:90]}")
         if s == "~" or s[:2] in ("~/", "~\\") or re.match(r"%\w+%", s):
-            return self.add(line, outside)
+            return outside()
         if re.match(r"\\\\[\w.$-]+\\[\w$]|//[\w.-]+/[\w$]", s):
-            return self.add(line, outside)          # a network share
+            return outside()          # a network share
         absolute = re.match(r"[A-Za-z]:($|[\\/])", s)
         if not absolute and re.match(r"[\\/](?![\\/])([^\\/:*?\"<>|]{2,}[\\/]|(Users|Windows|ProgramData|Program Files|tmp|temp)\b)", s, re.I):
-            return self.add(line, outside)          # from the root of the current drive
+            return outside()          # from the root of the current drive
         parts = re.split(r"[\\/]", s)
         full = ntpath.normcase(ntpath.normpath(ntpath.join(self.root, s)))
         inside = full == self.root or full.startswith(self.root.rstrip("\\") + "\\")
         if (absolute or ".." in parts) and not inside:
-            return self.add(line, outside)
+            return outside()
         low = [p.lower() for p in parts]
         if SHOTGUN_DIR in low and low[low.index(SHOTGUN_DIR) + 1:][:1] != ["out"]:
             self.add(line, "touches Shotgun's own folder (backups and history)")
@@ -97,7 +108,7 @@ class _Found:
         out = [(level_of(why), f"line {n}: {why}") for why, n in sorted(self.items.items(), key=lambda i: (i[1], i[0]))]
         if len(out) > MAX_FLAGS:
             rest = out[MAX_FLAGS:]
-            top = SERIOUS if any(l == SERIOUS for l, _ in rest) else ASK if any(l == ASK for l, _ in rest) else NOTICE
+            top = next((l for l in (WRITE, SERIOUS, ASK) if any(x == l for x, _ in rest)), NOTICE)
             out = out[:MAX_FLAGS] + [(top, f"and {len(rest)} more")]
         return out
 
@@ -141,6 +152,117 @@ DISPATCH = {"Dispatch", "DispatchEx", "EnsureDispatch", "DispatchWithEvents", "G
             "CoCreateInstance"}
 
 
+# ---- Python: does everything done with a path only read? (outside the workspace, only a write waits
+# under Never ask.) A path that isn't clearly only read counts as a write: the safe side.
+
+PY_READ_CALLS = set("""open load_workbook Document Presentation PdfReader PdfFileReader isfile isdir exists lexists
+    getsize getmtime getctime getatime samefile stat lstat listdir ZipFile copy copy2 copyfile copytree imread
+    fromfile loadtxt genfromtxt load ExcelFile extract_text""".split())
+PY_SINKS = {"print", "len", "bool", "repr", "id", "type", "isinstance"}
+PY_PATHS = set("""Path PurePath PureWindowsPath PurePosixPath WindowsPath PurePosixPath str fspath join normpath abspath
+    realpath dirname basename splitext split relpath normcase joinpath with_name with_suffix with_stem resolve
+    absolute as_posix format strip rstrip lstrip replace lower upper""".split())
+PY_ITERABLES = {"glob", "iglob", "rglob", "iterdir", "list", "sorted", "tuple", "set", "reversed", "iter"}
+PY_ATTR_OK = {"name", "stem", "suffix", "suffixes", "parts", "drive", "anchor", "root"}
+PY_ATTR_PATH = {"parent", "parents"}
+PY_READ_METHODS = {"read_text", "read_bytes", "exists", "is_file", "is_dir", "is_symlink", "is_absolute", "stat",
+                   "lstat", "samefile", "open", "owner", "group", "match", "is_relative_to", "relative_to"}
+PY_READ_KEYWORDS = {"path", "filename", "io", "filepath_or_buffer", "file", "fname", "src", "f"}
+
+
+def _mode_reads(call: ast.Call, index: int) -> bool:
+    """open(), ZipFile() and Path.open() without a writing mode (w, a, x or +)."""
+    mode = call.args[index] if len(call.args) > index else next((k.value for k in call.keywords if k.arg == "mode"), None)
+    if mode is None:
+        return True
+    return isinstance(mode, ast.Constant) and isinstance(mode.value, str) and not set(mode.value) & set("wax+")
+
+
+class _Reads:
+    """Follows a path through the script (to a variable, a Path(), a join, a loop) to its uses."""
+
+    def __init__(self, tree):
+        self.parents = {id(c): n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+        self.loads: dict[str, list] = {}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+                self.loads.setdefault(n.id, []).append(n)
+
+    def only(self, node, seen=None) -> bool:
+        """True when everything done with `node`'s value only reads."""
+        seen = set() if seen is None else seen
+        if id(node) in seen:
+            return True
+        seen.add(id(node))
+        parent = self.parents.get(id(node))
+        return parent is not None and self._use(node, parent, seen)
+
+    def _named(self, target, seen) -> bool:
+        return isinstance(target, ast.Name) and all(self.only(n, seen) for n in self.loads.get(target.id, []))
+
+    def _call_name(self, call: ast.Call) -> str:
+        f = call.func
+        return f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
+
+    def _use(self, node, p, seen) -> bool:
+        if isinstance(p, ast.Expr):
+            return True
+        if isinstance(p, ast.keyword):
+            call = self.parents.get(id(p))
+            if not isinstance(call, ast.Call):
+                return False
+            name = self._call_name(call)
+            if name in PY_PATHS or name in PY_ITERABLES:
+                return self.only(call, seen)
+            return (name in PY_READ_CALLS or name.startswith("read_")) and p.arg in PY_READ_KEYWORDS
+        if isinstance(p, ast.Call):
+            if node is p.func:
+                return False
+            name = self._call_name(p)
+            index = next((i for i, a in enumerate(p.args) if a is node), -1)
+            if name in PY_PATHS or name in PY_ITERABLES:
+                return self.only(p, seen)
+            if name in PY_SINKS:
+                return True
+            if name in PY_READ_CALLS or name.startswith("read_"):
+                if index != 0:
+                    return False
+                return _mode_reads(p, 1) if name in ("open", "ZipFile") else True
+            return False
+        if isinstance(p, ast.BinOp):
+            return isinstance(p.op, (ast.Div, ast.Add, ast.Mod)) and self.only(p, seen)
+        if isinstance(p, (ast.JoinedStr, ast.FormattedValue, ast.List, ast.Tuple, ast.Set, ast.Subscript, ast.Starred)):
+            return self.only(p, seen) if not isinstance(p, ast.Subscript) or node is p.value else True
+        if isinstance(p, ast.IfExp):
+            return True if node is p.test else self.only(p, seen)
+        if isinstance(p, (ast.Compare, ast.BoolOp, ast.UnaryOp)):
+            return True
+        if isinstance(p, ast.Attribute):
+            if p.attr in PY_ATTR_OK:
+                return True
+            if p.attr in PY_ATTR_PATH:
+                return self.only(p, seen)
+            call = self.parents.get(id(p))
+            if not (isinstance(call, ast.Call) and call.func is p):
+                return False
+            if p.attr in PY_PATHS or p.attr in PY_ITERABLES:
+                return self.only(call, seen)
+            if p.attr in PY_READ_METHODS:
+                return _mode_reads(call, 0) if p.attr == "open" else True
+            return False
+        if isinstance(p, ast.Assign):
+            return node is p.value and all(self._named(t, seen) for t in p.targets)
+        if isinstance(p, (ast.AnnAssign, ast.NamedExpr)):
+            return node is p.value and self._named(p.target, seen)
+        if isinstance(p, ast.For):
+            return node is p.iter and self._named(p.target, seen)
+        if isinstance(p, ast.comprehension):
+            return True if node is not p.iter else self._named(p.target, seen)
+        if isinstance(p, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
+            return self.only(p, seen)
+        return False
+
+
 def _python(found: _Found, body: str):
     try:
         tree = ast.parse(body)
@@ -170,10 +292,12 @@ def _python(found: _Found, body: str):
                 aliases[a.asname or a.name] = f"{mod}.{a.name}"
 
     bases = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+    reads = _Reads(tree)
     for n in ast.walk(tree):
         line = getattr(n, "lineno", 1)
         if isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes)):
-            found.path(line, n.value if isinstance(n.value, str) else n.value.decode("utf-8", "replace"))
+            found.path(line, n.value if isinstance(n.value, str) else n.value.decode("utf-8", "replace"),
+                       read=lambda n=n: reads.only(n))
         elif isinstance(n, ast.Name):
             real = aliases.get(n.id, "")
             if n.id in BUILTINS:
@@ -264,6 +388,61 @@ $src = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In
 $tokens = $null; $errors = $null
 $tree = [System.Management.Automation.Language.Parser]::ParseInput($src, [ref]$tokens, [ref]$errors)
 $out = New-Object System.Collections.ArrayList
+# What is done with a node's value, from the node up: the commands that take it, the variable it is put in...
+function Chain($n) {
+  $steps = New-Object System.Collections.ArrayList
+  $cur = $n; $param = $null
+  for ($hops = 0; $hops -lt 16; $hops++) {
+    $p = $cur.Parent
+    if ($null -eq $p) { break }
+    $t = $p.GetType().Name
+    if ($t -eq 'CommandAst') {
+      $els = @($p.CommandElements)
+      if ([object]::ReferenceEquals($els[0], $cur)) { [void]$steps.Add(@{ x = 1 }); return $steps }
+      $pos = 0; $prev = $null
+      for ($i = 1; $i -lt $els.Count; $i++) {
+        $e = $els[$i]
+        if ([object]::ReferenceEquals($e, $cur)) { break }
+        if ($e.GetType().Name -eq 'CommandParameterAst') { if ($e.Argument) { $prev = $null } else { $prev = $e.ParameterName } }
+        elseif ($prev) { $prev = $null }
+        else { $pos++ }
+      }
+      $pr = if ($param) { $param } else { $prev }
+      [void]$steps.Add(@{ c = $p.GetCommandName(); param = $pr; pos = $pos })
+      $param = $null
+    }
+    elseif ($t -eq 'CommandParameterAst') { $param = $p.ParameterName }
+    elseif ($t -eq 'AssignmentStatementAst') {
+      if ([object]::ReferenceEquals($p.Left, $cur)) { [void]$steps.Add(@{ t = 1 }) }
+      elseif ($p.Left.GetType().Name -eq 'VariableExpressionAst') { [void]$steps.Add(@{ a = $p.Left.VariablePath.UserPath }) }
+      else { [void]$steps.Add(@{ x = 1 }) }
+      return $steps
+    }
+    elseif ($t -eq 'PipelineAst') {
+      $els = @($p.PipelineElements); $i = 0
+      while ($i -lt $els.Count -and -not [object]::ReferenceEquals($els[$i], $cur)) { $i++ }
+      if ($i + 1 -lt $els.Count) {
+        $next = $els[$i + 1]
+        if ($next.GetType().Name -eq 'CommandAst') { [void]$steps.Add(@{ c = $next.GetCommandName(); param = $null; pos = 0; piped = 1 }) }
+        else { [void]$steps.Add(@{ x = 1 }) }
+        return $steps
+      }
+    }
+    elseif ($t -eq 'InvokeMemberExpressionAst' -or $t -eq 'MemberExpressionAst') {
+      $m = $null; if ($p.Member.GetType().Name -eq 'StringConstantExpressionAst') { $m = $p.Member.Value }
+      [void]$steps.Add(@{ m = $m })
+    }
+    elseif ($t -eq 'ForEachStatementAst') {
+      if ([object]::ReferenceEquals($p.Condition, $cur)) { [void]$steps.Add(@{ fe = $p.Variable.VariablePath.UserPath }) }
+      return $steps
+    }
+    elseif ($t -in 'ReturnStatementAst', 'HashtableAst', 'ThrowStatementAst', 'ParameterAst', 'FileRedirectionAst', 'MergingRedirectionAst', 'FunctionDefinitionAst', 'ExitStatementAst', 'AttributeAst') {
+      [void]$steps.Add(@{ x = 1 }); return $steps
+    }
+    $cur = $p
+  }
+  return $steps
+}
 function Put($kind, $node, $data) { $data.k = $kind; $data.line = $node.Extent.StartLineNumber; [void]$out.Add($data) }
 foreach ($e in $errors) { Put 'error' $e @{} }
 foreach ($u in $tree.UsingStatements) { Put 'using' $u @{} }
@@ -279,9 +458,9 @@ foreach ($n in $tree.FindAll({ $true }, $true)) {
       Put 'cmd' $n @{ name = $n.GetCommandName(); args = $rest }
     }
     'FunctionDefinitionAst' { Put 'function' $n @{ name = $n.Name } }
-    'StringConstantExpressionAst' { Put 'str' $n @{ v = $n.Value } }
-    'ExpandableStringExpressionAst' { Put 'str' $n @{ v = $n.Value } }
-    'VariableExpressionAst' { Put 'var' $n @{ name = $n.VariablePath.UserPath; splat = $n.Splatted } }
+    'StringConstantExpressionAst' { Put 'str' $n @{ v = $n.Value; ctx = @(Chain $n) } }
+    'ExpandableStringExpressionAst' { Put 'str' $n @{ v = $n.Value; ctx = @(Chain $n) } }
+    'VariableExpressionAst' { Put 'var' $n @{ name = $n.VariablePath.UserPath; splat = $n.Splatted; ctx = @(Chain $n) } }
     'ConvertExpressionAst' { Put 'cast' $n @{ type = $n.Type.TypeName.FullName } }
     { $_ -in 'MemberExpressionAst', 'InvokeMemberExpressionAst' } {
       $type = $null; if ($n.Expression.GetType().Name -eq 'TypeExpressionAst') { $type = $n.Expression.TypeName.FullName }
@@ -291,7 +470,7 @@ foreach ($n in $tree.FindAll({ $true }, $true)) {
   }
 }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-ConvertTo-Json -InputObject @($out) -Depth 4 -Compress
+ConvertTo-Json -InputObject @($out) -Depth 6 -Compress
 """
 
 SAFE_COMMANDS = set("""
@@ -334,6 +513,53 @@ BAD_VARS = {"home", "profile", "pshome", "executioncontext"}
 PS_DRIVES = re.compile(r"(?i)(registry::|(hklm|hkcu|hkcr|hku|hkcc):)")
 
 
+# What a path does in a command, a method or a variable (see Chain in the walker): True when it only reads.
+PS_SINKS = set("write-host write-output write-verbose write-warning write-error write-progress out-host echo".split())
+PS_PASS = set("join-path split-path resolve-path convert-path get-childitem gci ls dir get-item gi".split())
+PS_READS = set("get-content gc cat type test-path import-csv ipcsv select-string sls get-filehash get-itemproperty "
+               "gp get-acl".split())
+PS_COPIES = set("copy-item cp cpi copy".split())
+PS_PIPED = set("sort-object sort select-object select measure-object measure group-object group format-table ft "
+               "format-list fl format-wide fw out-string convertto-json convertto-csv get-unique gu".split())
+PS_MEMBER_READS = set("readalltext readalllines readallbytes exists openread getlastwritetime getcreationtime "
+                      "getlength name basename extension length lastwritetime creationtime".split())
+PS_MEMBER_PASS = set("combine getfullpath getdirectoryname getfilename getfilenamewithoutextension getextension "
+                     "changeextension trim trimend trimstart replace tolower toupper tostring substring getfiles "
+                     "getdirectories enumeratefiles enumeratedirectories fullname directoryname".split())
+
+
+def _ps_only_reads(chain, uses: dict, seen: set) -> bool:
+    """Whether everything the walker's chain says is done with a path only reads."""
+    for st in [chain] if isinstance(chain, dict) else chain or []:
+        if "t" in st:                               # the variable being assigned, not a use of it
+            return True
+        if "x" in st:
+            return False
+        if "a" in st or "fe" in st:                 # put in a variable, or looped over: look at its uses
+            name = str(st.get("a") or st.get("fe")).lower()
+            if name in seen:
+                return True
+            seen.add(name)
+            return all(_ps_only_reads(c, uses, seen) for c in uses.get(name, []))
+        if "m" in st:
+            low = (st["m"] or "").lower()
+            if low in PS_MEMBER_READS:
+                return True
+            if low in PS_MEMBER_PASS:
+                continue
+            return False
+        low = re.sub(r"^microsoft\.powershell\.\w+\\", "", (st.get("c") or "").lower())
+        piped, param, pos = st.get("piped"), (st.get("param") or "").lower(), st.get("pos") or 0
+        if low in PS_COPIES:                        # the source reads, the destination writes
+            return not piped and (param in ("path", "literalpath") or (not param and pos == 0))
+        if low in PS_PASS:
+            continue
+        if low in PS_READS or low in PS_SINKS or (piped and low in PS_PIPED):
+            return True
+        return False
+    return True
+
+
 def _parse_powershell(body: str, exe: str) -> list | None:
     """The script's parts, or None when PowerShell couldn't parse it for us."""
     enc = base64.b64encode(_PS_WALKER.encode("utf-16-le")).decode()
@@ -351,6 +577,10 @@ def _powershell(found: _Found, body: str, exe: str):
     if nodes is None:
         return found.add(1, "couldn't be checked: PowerShell didn't parse it")
     own = {n["name"].lower() for n in nodes if n["k"] == "function"}
+    uses: dict[str, list] = {}
+    for n in nodes:
+        if n["k"] == "var":
+            uses.setdefault(n["name"].lower(), []).append(n.get("ctx"))
     for n in nodes:
         k, line = n["k"], n["line"]
         if k == "error":
@@ -365,7 +595,7 @@ def _powershell(found: _Found, body: str, exe: str):
             elif re.match(r"(?i)(env|cert|wsman):", n["v"].strip()):
                 found.add(line, ENVIRONMENT)
             else:
-                found.path(line, n["v"])
+                found.path(line, n["v"], read=lambda n=n: _ps_only_reads(n.get("ctx"), uses, set()))
         elif k == "var":
             var = n["name"].lower()
             if var.startswith("env:"):

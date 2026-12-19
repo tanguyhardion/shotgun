@@ -28,6 +28,25 @@ class RiskCase(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertIn(word, "\n".join(self.risks(body)))
 
+    def never(self, body):
+        """What waits under Never ask: only what writes outside the workspace."""
+        return core.script_risks(self.root, core.Action(self.kind, {}, body), policy="never")
+
+    def assert_reads(self, *bodies):
+        """Reads outside the workspace: they ask under Ask risky, and run under Never ask."""
+        for body in bodies:
+            with self.subTest(body=body):
+                self.assertEqual(self.never(body), [])
+                self.assertIn("reads a path outside the workspace", "\n".join(self.risks(body)))
+                self.assertTrue(core.script_risks(self.root, core.Action(self.kind, {}, body), policy="risky"))
+
+    def assert_writes(self, *bodies):
+        """Writes outside the workspace (or reads that can't be shown to be only reads): they wait whatever the setting."""
+        for body in bodies:
+            with self.subTest(body=body):
+                self.assertTrue(self.never(body))
+                self.assertTrue(core.script_risks(self.root, core.Action(self.kind, {}, body), policy="risky"))
+
     def assert_clean(self, *bodies):
         for body in bodies:
             with self.subTest(body=body):
@@ -96,6 +115,43 @@ class PythonRiskTest(RiskCase):
         body = 'import subprocess, sys\nsubprocess.run([sys.executable, "-m", "pip", "install", "-q", "python-pptx"])'
         self.assertIn("installs Python packages: python-pptx", "\n".join(self.risks(body)))
 
+    def test_reads_outside_run_under_never_ask(self):
+        self.assert_reads(
+            'print(open(r"C:\\data\\a.txt").read())',
+            'import pandas as pd\np = r"C:\\data\\a.csv"\ndf = pd.read_csv(p)',
+            'from pathlib import Path\nPath(r"C:\\d\\a.txt").read_text()',
+            'from pathlib import Path\nfor f in Path(r"C:\\d").glob("*.xlsx"):\n    print(f.name)\n    open(f).read()',
+            'import shutil\nshutil.copy(r"C:\\d\\a.txt", "a.txt")',
+            'import os\nopen(os.path.join(r"C:\\d", "a.txt")).read()',
+            'import os\nos.listdir("~/Documents")',
+            'open("../secret.txt").read()',
+        )
+
+    def test_writes_outside_wait_whatever_the_setting(self):
+        self.assert_writes(
+            'open(r"C:\\data\\a.txt", "w")',
+            'p = r"C:\\data\\a.csv"\nopen(p, "w")',
+            'from pathlib import Path\nPath(r"C:\\d\\a.txt").write_text("x")',
+            'from pathlib import Path\nfor f in Path(r"C:\\d").glob("*"):\n    f.unlink()',
+            'import shutil\nshutil.copy("a.txt", r"C:\\d\\a.txt")',
+            'import shutil\nshutil.move(r"C:\\d\\a.txt", "a.txt")',
+            'from openpyxl import load_workbook\np = r"C:\\d\\a.xlsx"\nwb = load_workbook(p)\nwb.save(p)',
+            'import pandas as pd\np = r"C:\\d\\a.csv"\npd.read_csv(p).to_csv(p)',
+            'def f(x):\n    open(x, "w")\nf(r"C:\\d\\a.txt")',      # a path handed to the script's own code
+            'from pathlib import Path\nPath.home()',
+            'from pathlib import Path\nPath.cwd().parent.glob("*")',
+            'open("../secret.txt", "a")',
+        )
+
+    def test_never_ask_still_runs_the_rest(self):
+        for body in ("import requests", "import winreg", 'eval("1")', 'import os\nos.remove("a.txt")'):
+            with self.subTest(body=body):
+                self.assertEqual(self.never(body), [])
+
+    def test_levels_of_outside_paths(self):
+        self.assertEqual(self.levels('open(r"C:\\d\\a.txt").read()'), ["ask"])
+        self.assertEqual(self.levels('open(r"C:\\d\\a.txt", "w")'), ["write"])
+
     def test_levels_and_policy(self):
         self.assertEqual(self.levels('import os\nos.startfile("deck.pptx")'), ["notice"])
         self.assertEqual(self.levels('import os\nos.startfile("setup.exe")'), ["ask"])
@@ -140,6 +196,41 @@ class PowerShellRiskTest(RiskCase):
             ("Get-Content @p", "from a variable"),
             ("if (", "syntax errors"),
         )
+
+    def test_reads_outside_run_under_never_ask(self):
+        self.assert_reads(
+            r"Get-Content C:\data\a.txt",
+            '$p = "C:\\data\\a.txt"\nGet-Content $p',
+            'Get-Content (Join-Path "C:\\data" "a.txt")',
+            r"Copy-Item C:\data\a.txt a.txt",
+            r"Copy-Item -Path C:\data\a.txt -Destination out.txt",
+            r"Import-Csv C:\data\a.csv | Export-Csv out.csv",
+            r"Get-ChildItem C:\data | Sort-Object Name",
+            'foreach ($f in Get-ChildItem "C:\\data") { Get-Content $f.FullName }',
+            '[IO.File]::ReadAllText("C:\\data\\a.txt")',
+            'if (Test-Path "C:\\data\\a.txt") { "yes" }',
+        )
+
+    def test_writes_outside_wait_whatever_the_setting(self):
+        self.assert_writes(
+            r"Set-Content C:\data\a.txt 'x'",
+            r"'x' | Out-File C:\data\a.txt",
+            r"'x' > \\server\share\a.txt",
+            r"Copy-Item a.txt C:\data\a.txt",
+            r"Remove-Item C:\data\a.txt",
+            r"Get-ChildItem C:\data | Remove-Item",
+            'foreach ($f in Get-ChildItem "C:\\data") { Remove-Item $f.FullName }',
+            r"Get-ChildItem C:\data | ForEach-Object { Remove-Item $_ }",
+            '[IO.File]::WriteAllText("C:\\data\\a.txt", "x")',
+            r"Set-Location C:\data",
+            r"Copy-Item a.txt ..\a.txt",
+            "Get-ChildItem $HOME",
+        )
+
+    def test_never_ask_still_runs_the_rest(self):
+        for body in ("Invoke-WebRequest https://x.test", "Remove-Item out -Recurse", "iex $code"):
+            with self.subTest(body=body):
+                self.assertEqual(self.never(body), [])
 
     def test_pip_install_is_named(self):
         for body in ("python -m pip install python-pptx", "pip install -q python-pptx"):

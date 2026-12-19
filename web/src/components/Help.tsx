@@ -50,7 +50,7 @@ export function Help() {
               environment are <b>notes</b>. Going outside the folder, starting other programs or something Shotgun can't
               check are <b>risky</b>, and so are the network, the registry, running code built at run time and ending
               processes. The <b>Flagged scripts</b> setting (sidebar) says what waits for you even with Auto all:
-              <b>Ask all</b> (notes too), <b>Ask risky</b> (the default) or <b>Never ask</b>. Undo last turn restores the
+              <b>Ask all</b> (notes too), <b>Ask risky</b> (the default) or <b>Never ask</b> (everything runs except scripts that write outside the folder: reading outside it is fine). Undo last turn restores the
               workspace whatever the setting, but not what a script did outside it.</p>
 
             <h3>Chat window (sidebar)</h3>
