@@ -135,8 +135,7 @@ class Api(ScriptTools, DataTools, ChatWindow, Delivery, ContextCopies, ChatHisto
                 "watch": self._cfg.get("watch", True), "theme": self._theme(),
                 "themePref": self._cfg.get("theme", "system"),
                 "chatRestore": self._cfg.get("chat_restore", True), "chatForward": self._cfg.get("chat_forward", True),
-                "sound": self._cfg.get("sound", True),
-                "outlook": self._settings.outlook, "todo": self._todo(), "procs": self._proc_list(),
+                "sound": self._cfg.get("sound", True), "todo": self._todo(), "procs": self._proc_list(),
                 "chat": self._chat_info(), "chatNow": self.current_chat()}
 
     def _todo(self):

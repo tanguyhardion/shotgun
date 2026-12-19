@@ -60,4 +60,3 @@ class Settings:
     snapshot_limit_mb: int = 200       # full-workspace snapshot before scripts, if smaller
     read_limit: int = 400              # default lines per READ
     powershell: str = "powershell"     # or "pwsh"
-    outlook: bool = False              # MAIL, CALENDAR and DRAFT reach Outlook (Settings > Outlook)

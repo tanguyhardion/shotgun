@@ -99,15 +99,6 @@ function Body() {
         </div>
       </section>
 
-      <section className="settings-group">
-        <h3>Outlook</h3>
-        <div className="settings-row">
-          <Switch key={s.theme} size="sm" label="Let the AI read mail and the calendar, and save drafts" labelSide="left"
-            checked={s.outlook} onChange={cmd.setOutlook} color={s.theme === 'dark' ? '#5566c4' : '#232c5c'} />
-        </div>
-        <span className="settings-note">Classic Outlook only. What the AI reads goes to the chat site. Drafts are never sent: you send them from Outlook. Takes effect at once; the next session message tells the AI.</span>
-      </section>
-
       <DataSection />
 
       <Advanced />

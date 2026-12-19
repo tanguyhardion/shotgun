@@ -23,8 +23,6 @@ def _rows(data: dict) -> list:
 
 class OutlookActions:
     def _outlook(self, request: dict) -> dict:
-        if not getattr(self.s, "outlook", False):
-            raise ActionError(outlook.OFF)
         return outlook.call(request, self.s.powershell, self.ws.root)
 
     def _ids(self):

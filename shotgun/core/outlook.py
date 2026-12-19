@@ -19,9 +19,6 @@ from .process import run_process
 IDS_FILE = "outlook_ids.json"
 IDS_KEEP = 3000
 TIMEOUT = 90
-OFF = ("Outlook is turned off in Shotgun. Tell the user that reading mail and the calendar and saving "
-       "drafts need Settings > Outlook turned on in Shotgun, and don't try to reach Outlook through PS or PY.")
-
 FOLDERS = {"inbox": 6, "sent": 5, "drafts": 16, "deleted": 3, "outbox": 4, "junk": 23, "calendar": 9}
 
 SCRIPT = r"""

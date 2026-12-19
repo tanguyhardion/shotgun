@@ -10,4 +10,4 @@ Run it with `python -m shotgun` (--debug opens the WebView devtools).
 
 # Shown next to the title. Bump it with every change: the last number for a small one, the middle for a
 # bigger feature, the first for a huge change (see CLAUDE.md).
-__version__ = "0.4.0"
+__version__ = "0.4.1"

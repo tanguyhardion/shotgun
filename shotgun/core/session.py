@@ -50,13 +50,6 @@ def build_instructions(template_path: Path) -> tuple[str, str]:
     return t.replace("{{VERSION}}", version).rstrip() + "\n", version
 
 
-def outlook_line(settings: Settings | None) -> str:
-    if settings and settings.outlook:
-        return "Outlook: on (MAIL, CALENDAR and DRAFT work; drafts are never sent)"
-    return ("Outlook: off (MAIL, CALENDAR and DRAFT fail; if the user wants mail or the calendar, tell them to "
-            "turn on Settings > Outlook in Shotgun)")
-
-
 def build_session_header(ws: Workspace, version: str, settings: Settings | None = None,
                          handoff: str = "") -> str:
     """What changes per chat: pasted at the start of each chat, before the task. With handoff (see
@@ -69,7 +62,6 @@ def build_session_header(ws: Workspace, version: str, settings: Settings | None 
         "",
         "## This computer",
         cached_environment(settings),
-        outlook_line(settings),
         "",
         "## Workspace: top levels",
         workspace_map(ws),

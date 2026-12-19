@@ -62,7 +62,7 @@ class Base(unittest.TestCase):
         p = mock.patch.object(outlook, "call", self.fake)
         p.start()
         self.addCleanup(p.stop)
-        self.runner = core.Runner(self.ws, core.Settings(outlook=True))
+        self.runner = core.Runner(self.ws, core.Settings())
         self.turn = 0
 
     def tearDown(self):
@@ -183,12 +183,6 @@ class HelperTests(unittest.TestCase):
 
 
 class RunTests(Base):
-    def test_off_by_default(self):
-        text, ok = self.run_block("@@MAIL", runner=core.Runner(self.ws, core.Settings()))
-        self.assertFalse(ok)
-        self.assertIn("Outlook is turned off", text)
-        self.assertEqual(self.fake.requests, [])
-
     def test_list(self):
         text, ok = self.run_block('@@MAIL unread=true limit=2')
         self.assertTrue(ok, text)
@@ -261,11 +255,6 @@ class AppTests(Base):
         self.assertEqual((d["group"], d["mode"], d["target"]), ("change", "mail", "to a@b.c: Hi"))
         self.assertEqual(d["body"], "to = a@b.c\nsubject = Hi\n\nHello")
 
-    def test_session_header(self):
-        on = core.build_session_header(self.ws, "v", core.Settings(outlook=True))
-        self.assertIn("Outlook: on", on)
-        self.assertIn("Outlook: off", core.build_session_header(self.ws, "v", core.Settings()))
-
     def test_template_documents_actions(self):
         for kind in ("@@MAIL", "@@CALENDAR", "@@DRAFT"):
             self.assertIn(kind, core.TEMPLATE.read_text("utf-8"))
@@ -275,6 +264,14 @@ class RiskTests(unittest.TestCase):
     def test_sending_always_waits(self):
         self.assertEqual(risk.level_of("sends mail"), risk.WRITE)
         self.assertTrue(risk.waits(risk.level_of("sends something"), "never"))
+        d = Path(tempfile.mkdtemp())
+        try:
+            for kind, body in (("PS", "$o=New-Object -ComObject Outlook.Application\n$o.CreateItem(0).Send()"),
+                               ("PY", "import win32com.client as w\nw.Dispatch('Outlook.Application').CreateItem(0).Send()")):
+                report = core.script_report(d, core.Action(kind, {}, body), "powershell")
+                self.assertTrue(any(risk.waits(l, "never") for l, _ in report), (kind, report))
+        finally:
+            shutil.rmtree(d)
 
 
 if __name__ == "__main__":

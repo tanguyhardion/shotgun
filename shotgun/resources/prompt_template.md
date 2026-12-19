@@ -75,7 +75,7 @@ Thanks, the figures look right. I'll send the deck on Friday.
 Best,
 @@END
   Saves a mail in Outlook's Drafts. It is NEVER sent: the user reviews it and sends it from Outlook; nothing in Shotgun can send mail, so never try (no PS or PY for it either). reply_to, reply_all or forward take an id (the earlier messages stay quoted below your text); a new mail takes to and subject; to and cc add recipients (semicolon-separated); attach="a.pdf;b.xlsx" attaches workspace files. Write the text plainly, without a signature unless the user gave you theirs. Tell the user the draft is waiting in Outlook.
-  MAIL, CALENDAR and DRAFT work only when the session message says Outlook is on. What you read there is the user's mail: use what the task needs, and quote little of it back.
+  What you read with MAIL and CALENDAR is the user's mail: use what the task needs, and quote little of it back.
 
 @@SKILL name="docx" file="SKILL.md"
   Loads a skill guide (expert instructions plus helper scripts for a file type; list below). file is optional (default SKILL.md; some skills have more, e.g. pdf has FORMS.md). The result gives the skill folder's absolute path, so you can run its scripts from PY/PS.

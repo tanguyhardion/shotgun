@@ -45,7 +45,7 @@ def level_of(why: str) -> str:
     if why.startswith(OUTSIDE_READ):
         return ASK
     if "outside the workspace" in why or "above the workspace" in why or "sends " in why:
-        return WRITE            # outside paths not shown to be only read, the home folder, links, sending mail...
+        return WRITE            # outside paths not shown to be only read, the home folder, links, sending through COM (.Send)...
     return SERIOUS if any(t in why for t in SERIOUS_TEXT) else ASK
 
 

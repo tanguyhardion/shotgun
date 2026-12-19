@@ -50,8 +50,8 @@ export const api: Api = {
       { text: 'Fix the revenue formula in build.py', state: 'todo' as const },
       { text: 'Export the report to PDF through Word', state: 'todo' as const },
     ] }
-    return { version: '0.4.0', workspace: params.has('nows') ? null : ws, mode: 0, back: 0, flagged: 1, watch: true, todo, procs: params.has('procs') ? procs : [],
-             theme: (params.get('theme') || localStorage.getItem('mock-theme') || 'light') as Theme, themePref: 'system' as const, chatRestore: true, chatForward: true, sound: true, outlook: false, chat: { url: '', open: false }, chatNow: chatNow() }
+    return { version: '0.4.1', workspace: params.has('nows') ? null : ws, mode: 0, back: 0, flagged: 1, watch: true, todo, procs: params.has('procs') ? procs : [],
+             theme: (params.get('theme') || localStorage.getItem('mock-theme') || 'light') as Theme, themePref: 'system' as const, chatRestore: true, chatForward: true, sound: true, chat: { url: '', open: false }, chatNow: chatNow() }
   },
   async set_mode() {},
   async set_back() {},
@@ -63,7 +63,6 @@ export const api: Api = {
   async set_chat_restore() {},
   async set_chat_forward() {},
   async set_sound() {},
-  async set_outlook() {},
   async script_tools() {
     await new Promise((r) => setTimeout(r, 600))
     return {

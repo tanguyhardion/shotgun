@@ -50,14 +50,14 @@ export function Help() {
               environment are <b>notes</b>. Going outside the folder, starting other programs or something Shotgun can't
               check are <b>risky</b>, and so are the network, the registry, running code built at run time and ending
               processes. The <b>Flagged scripts</b> setting (sidebar) says what waits for you even with Auto all:
-              <b>Ask all</b> (notes too), <b>Ask risky</b> (the default) or <b>Never ask</b> (everything runs except scripts that write outside the folder or send something: reading outside it is fine). Undo last turn restores the
+              <b>Ask all</b> (notes too), <b>Ask risky</b> (the default) or <b>Never ask</b> (everything runs except scripts that write outside the folder or send mail through Outlook: reading outside it is fine). Undo last turn restores the
               workspace whatever the setting, but not what a script did outside it.</p>
 
             <h3>Chat window (sidebar)</h3>
             <p><b>New chat</b> opens your AI chat on its start page (and <b>Show chat</b> brings the window forward while it's open). It shows your AI chat (your company's LibreChat, say) in a Shotgun window. Give its address the
               first time and sign in once. In that window you copy nothing: start a new chat and write your task, and Shotgun
               puts the session message in front of your first message. It picks up the AI's block as soon as its answer
-              finishes, and hands the results back in that window as the <b>Results</b> setting says. Change its address, whether it opens again at startup, whether it comes forward when results are sent, the beeps, or Outlook, in <b>Settings</b> (the gear at the top), where <b>Data</b> shows the space Shotgun's records take in the workspace and clears them, and <b>Advanced</b> also picks the Python and PowerShell that run the AI's scripts and sets the limits (output length, time limits, backup size).</p>
+              finishes, and hands the results back in that window as the <b>Results</b> setting says. Change its address, whether it opens again at startup, whether it comes forward when results are sent, or the beeps, in <b>Settings</b> (the gear at the top), where <b>Data</b> shows the space Shotgun's records take in the workspace and clears them, and <b>Advanced</b> also picks the Python and PowerShell that run the AI's scripts and sets the limits (output length, time limits, backup size).</p>
             <p>Blocks already in the chat are never picked up: copy one by hand to run it again. Pasting the session yourself
               still works too: Shotgun doesn't add it twice.</p>
 
@@ -91,7 +91,7 @@ export function Help() {
                 results (with Paste or Send). With Copy, click <b>Copy picture</b> in the results and paste it too.</li>
               <li><b>Git:</b> in a Git repository, the session message gives the AI its branch and uncommitted changes. Anywhere,
                 the AI can ask for a diff of what it changed in this chat.</li>
-              <li><b>Outlook</b> (off until you turn it on in <b>Settings</b>; classic Outlook only): the AI can skim and read your mail
+              <li><b>Outlook</b> (classic Outlook only): the AI can skim and read your mail
                 and calendar, save attachments into the folder, and write drafts. It never sends: drafts wait in Outlook's Drafts for you,
                 and Undo last turn deletes them. Reading doesn't mark mail as read. What it reads goes to the chat site.</li>
               <li><code>SHOTGUN.md</code> in the folder is the AI's memory between chats. Edit it, or ask the AI to "remember" something.</li>

@@ -52,7 +52,7 @@ export type Chat = { url: string; open: boolean }
 export type ChatNow = { id: number; title: string; named: string; started: string; turns: number }
 
 export type Api = {
-  init(): Promise<{ version?: string; workspace: Workspace | null; mode: number; back?: number; flagged?: number; watch: boolean; theme: Theme; themePref?: ThemePref; chatRestore?: boolean; chatForward?: boolean; sound?: boolean; outlook?: boolean; todo?: Todo; procs?: Proc[]; chat?: Chat; chatNow?: ChatNow | null }>
+  init(): Promise<{ version?: string; workspace: Workspace | null; mode: number; back?: number; flagged?: number; watch: boolean; theme: Theme; themePref?: ThemePref; chatRestore?: boolean; chatForward?: boolean; sound?: boolean; todo?: Todo; procs?: Proc[]; chat?: Chat; chatNow?: ChatNow | null }>
   set_mode(mode: number): Promise<unknown>
   set_back(back: number): Promise<unknown>
   set_flagged(flagged: number): Promise<unknown>
@@ -62,7 +62,6 @@ export type Api = {
   set_chat_restore(on: boolean): Promise<unknown>
   set_chat_forward(on: boolean): Promise<unknown>
   set_sound(on: boolean): Promise<unknown>
-  set_outlook(on: boolean): Promise<unknown>
   script_tools(): Promise<{ python: ScriptTool; powershell: ScriptTool }>
   set_python(path: string): Promise<{ path?: string; version?: string; error?: string }>
   set_powershell(exe: string): Promise<{ value?: string; version?: string; error?: string }>
@@ -137,7 +136,6 @@ export type State = {
   /** Open the chat window again at startup, when it was open at the end. */
   chatRestore: boolean
   chatForward: boolean
-  outlook: boolean
   sound: boolean
   /** Shotgun's version, shown next to the title. */
   version: string
