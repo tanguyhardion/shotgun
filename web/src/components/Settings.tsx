@@ -23,7 +23,7 @@ export function Settings() {
   const { settings } = useStore()
   return (
     <GlassDialog open={settings} onOpenChange={(open: boolean) => { if (!open) cmd.setSettings(false) }}>
-      <GlassDialogContent tint={0.82}>
+      <GlassDialogContent tint={0.82} className="dialog-settings">
         <Body />
       </GlassDialogContent>
     </GlassDialog>
