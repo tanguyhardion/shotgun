@@ -50,7 +50,7 @@ export const api: Api = {
       { text: 'Fix the revenue formula in build.py', state: 'todo' as const },
       { text: 'Export the report to PDF through Word', state: 'todo' as const },
     ] }
-    return { version: '0.1.2', workspace: params.has('nows') ? null : ws, mode: 0, back: 0, flagged: 1, watch: true, todo, procs: params.has('procs') ? procs : [],
+    return { version: '0.1.4', workspace: params.has('nows') ? null : ws, mode: 0, back: 0, flagged: 1, watch: true, todo, procs: params.has('procs') ? procs : [],
              theme: (params.get('theme') || localStorage.getItem('mock-theme') || 'light') as Theme, themePref: 'system' as const, chatRestore: true, chat: { url: '', open: false }, chatNow: chatNow() }
   },
   async set_mode() {},

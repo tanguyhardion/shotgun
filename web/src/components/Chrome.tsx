@@ -41,6 +41,7 @@ const BACK_HINT = [
 const risky = 'bg-rose-100 dark:bg-rose-950'
 const host = (url: string) => { try { return new URL(url).host } catch { return url } }
 
+const FOOT_NAMES = [['Ask', 'Auto read', 'Auto all'], ['Copy', 'Paste', 'Send'], ['All', 'Risky', 'Never']]
 const MODE_NAME = ['Ask', 'Auto read-only', 'Auto all']
 
 export function TopBar() {
@@ -95,6 +96,9 @@ const KIND_ICON: Record<string, IconName> = { reject: 'x', undo: 'undo', error: 
 export function Sidebar() {
   const s = useStore()
   const [tab, setTab] = useState<'session' | 'live'>('session')
+  // the settings at the bottom fold away; open unless the user folded them (remembered by the page)
+  const [footOpen, setFootOpen] = useState(() => localStorage.getItem('shotgun.footOpen') !== '0')
+  const toggleFoot = () => { localStorage.setItem('shotgun.footOpen', footOpen ? '0' : '1'); setFootOpen(!footOpen) }
   const off = !s.ws
   const openTodo = s.todo.items.filter((i) => i.state !== 'done').length
   const running = s.procs.filter((p) => p.running).length
@@ -253,6 +257,12 @@ export function Sidebar() {
       </div>
 
       <div className="side-foot">
+        <button type="button" className="settings-fold foot-fold" aria-expanded={footOpen} onClick={toggleFoot}
+          title={footOpen ? 'Hide these settings' : 'Show Approval, Results, Flagged scripts and Watch clipboard'}>
+          <Icon name="chev" className={footOpen ? '' : 'turned'} />Quick settings
+          {!footOpen && <span className="foot-summary">{[FOOT_NAMES[0][s.mode], FOOT_NAMES[1][s.back], FOOT_NAMES[2][s.flagged], s.watch ? '' : 'watch off'].filter(Boolean).join(' · ')}</span>}
+        </button>
+        {footOpen && <>
         <div className="setting-group">
           <span className="setting-label">Approval</span>
           <GlassTabs key={s.theme} aria-label="Approval mode" value={String(s.mode)} onValueChange={(v) => cmd.setMode(Number(v))}
@@ -273,6 +283,7 @@ export function Sidebar() {
           <Switch key={s.theme} size="sm" label="Watch clipboard" labelSide="left" checked={s.watch} onChange={cmd.setWatch}
             color={s.theme === 'dark' ? '#5566c4' : '#232c5c'} />
         </div>
+        </>}
       </div>
     </aside>
   )
