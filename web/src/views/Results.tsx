@@ -16,7 +16,7 @@ const NOTE: Record<string, string> = {
 const TITLE: Record<string, string> = { reject: 'Rejected: nothing ran', error: "The AI's block was malformed" }
 
 export function Results() {
-  const { shown: o } = useStore()
+  const { shown: o, back } = useStore()
   if (!o) return null
   const turn = o.kind === 'turn' ? parseResults(o.text) : null
   let title = (o.kind === 'reject' && o.title !== 'Rejected' ? o.title : TITLE[o.kind]) ?? o.title
@@ -27,8 +27,11 @@ export function Results() {
     const stopped = turn.blocks.some((b) => b.status.startsWith('SKIPPED'))
     title = `Turn ${o.turn} ` + (o.ok ? 'ran cleanly' : stopped ? 'stopped at a failure' : 'had a failure')
     lead = 'Results are on your clipboard.'
-    text = o.ok ? 'Paste them into the AI chat to continue.'
-      : `Paste them into the chat: the AI sees why ${failed === 1 ? 'it' : 'they'} failed and can fix it.`
+    // what happens next follows the Results setting (0 copy, 1 paste, 2 send), as the status bar says
+    const why = `the AI sees why ${failed === 1 ? 'it' : 'they'} failed and can fix it`
+    text = back === 2 ? (o.ok ? 'Shotgun sends them to the AI.' : `Shotgun sends them to the AI: ${why}.`)
+      : back === 1 ? (o.ok ? 'Shotgun pastes them into the chat: press Enter there.' : `Shotgun pastes them into the chat: ${why}. Press Enter there.`)
+      : o.ok ? 'Paste them into the AI chat to continue.' : `Paste them into the chat: ${why}.`
   }
   const tone = o.kind === 'error' || (turn && !o.ok) ? 'bad' : turn ? 'good' : 'neutral'
   const head = turn && /\(turn \d+: (.*)\)\s*$/.exec(turn.head)?.[1]
